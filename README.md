@@ -1,0 +1,52 @@
+# Launchpad
+
+[Open Launchpad](https://launchpad-open.supplecypress128.chatgpt.site/)
+
+Discover student opportunities, import a résumé and take an application from a shortlist to a reviewed draft. Applications and emails are never submitted automatically.
+
+## Try it
+
+1. Upload a text PDF, DOCX or TXT file up to 5 MB, or paste text. Review the detected fields. PDF extraction reads up to 16 pages. Scans and Pages files need converting first.
+2. Enable profile ranking and choose interests. Filter the directory, check the official listing and save a role.
+3. Start an application. Use Essay, Resume, Cover letter or a published contact’s email editor. Expand **Write with AI**, set a prompt and word limit and generate a preview. Check all facts and the organiser’s rules. Edit the preview and choose **Use this draft**. Templates work without model downloads.
+4. Export PDFs and copy answers into the organiser’s form. Check eligibility and dates independently. Submit yourself.
+5. In Applications, select × and confirm to hide an application. Your checklist, drafts, notes, bookmark and reminders stay intact. Choose Start application again to restore progress. This does not withdraw any external submission.
+
+### AI and privacy
+
+The model runs locally in a dedicated web worker. Qwen2.5 0.5B Instruct (Apache 2.0) downloads from [Hugging Face](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) with an ONNX runtime from jsDelivr. Allow roughly 820 MB plus several GB of free memory. Browser caching is best effort. Use a desktop for generation. No AI key or payment is required. The model may invent facts. Phrase highlighting is a heuristic. Inputs are not sent to a generation API. Asset servers receive normal network metadata.
+
+The app stores unencrypted drafts and profiles in this browser. Avoid shared devices. Optional hosted sign-in uses ChatGPT identity. **Save cloud copy** writes a private snapshot including profile, notes, drafts and settings to hosted object storage. Restore explicitly on another device. Independent reminder sync sends topic tags, saved listing IDs and reminder lead times. Private calendar URLs grant read access to those events. Copy into Google Calendar under From URL. Refresh and alarm support depend on the calendar client. Delete cloud data to revoke the link. Clear local data separately.
+
+## Deadline reminders
+
+Select a lead time for each saved opportunity. Off disables reminders. The hosted edition runs an independent hourly check against the latest known dates. A visitor must enable reminder sync for checks while their browser is closed, then enable push or use a calendar subscription for device alerts. Signed-out and GitHub Pages visitors get foreground reminders in Alerts while the page is open and can export calendar alarms.
+
+Schedule a separate hourly GET to /api/reminders and repeat while more is true. Compare checkedAt with GET /api/reminders/status. These endpoints return only clock status. The worker reads the stored directory without calling listing providers. It catches up overdue reminders before expiry. It evaluates explicit offsets as instants and date-only lead days at midnight UTC. Each account has its own delivery log. A known deadline extension rearms the alert. Cancellations and expiry stop outstanding retries. A provider failure does not block the in-app entry. Retryable deliveries are attempted on subsequent passes.
+
+A deadline change can only take effect once it is in the saved feed. Background tasks may be delayed. Use the official listing for final confirmation. Calendar update frequency depends on the subscriber.
+
+## GitHub release
+
+Use a new repository with main as default branch. Upload the extracted source, including .github and .gitignore. Never upload personal documents or the Mac installer directory. In Settings → Pages choose GitHub Actions. Enable Actions, allow the refresh workflow to commit to main, and run Publish Launchpad. The scheduled four-day Python refresh updates the directory and triggers a Pages build. Confirm the workflow passes. External sources can time out or block requests. 200 active links is a replenishment target, never a guarantee.
+
+GitHub Pages serves the local-first version including the AI writer. Cloud controls link to the hosted edition. The two origins have separate storage. To run locally, install Node 24, pnpm 11.25, Python 3 and Chrome. Run these commands.
+
+    pnpm install --frozen-lockfile --ignore-scripts
+    pnpm build
+    pnpm test
+    python3 -m http.server 8100 --directory public
+
+Open http://localhost:8100/. Use HTTPS for remote deployments. For a separate optional real-model test, set MODEL_DIR to a local copy of the pinned Hugging Face revision in ai.js including tokenizer files and onnx/model_q4.onnx. Run node verify-model.mjs with that environment variable. Only a fictional student is used.
+
+## Hosted server
+
+The hosted edition uses a Sites Worker with a private R2 binding BUCKET. Build with node build.mjs and deploy dist/server/index.js through Sites. Register your own project and create .openai/hosting.json with its project_id, r2 set to BUCKET and d1 set to null. Update the hosted link in studio.tsx. Do not serve this worker on a plain origin. It relies on the Sites gateway to strip untrusted identity headers and provide authenticated user IDs. The public feed and account APIs have separate routes. An idempotent GET /api/check checks for updates when due. Schedule it every four days. Feed loads also request a due refresh. No endpoint accepts visitor-supplied opportunity updates.
+
+One push subscription per account. Enabling push sends a test to the registering device. Notification permission and a compatible browser are required. Email digests are optional and hidden until the operator configures RESEND_API_KEY and MAIL_FROM for a verified sender. Use hosted secrets only. Check delivery and provider limits before scaling. Scheduled polling, browser push and calendar clients are not suitable for exact-time guarantees.
+
+The original directory uses HTML and JavaScript. The AI editor and cloud controls are React/TypeScript components bundled by esbuild. Tests exercise the UI at seven widths, document exports, directory replenishment, contact extraction, mocked account isolation, subscription revocation and reminders. External form filling requires manual copying because websites isolate unrelated origins.
+
+## Credits
+
+Font licences are under licenses. PDF.js is embedded with its Apache 2.0 notice. React, Transformers.js and other dependencies retain their upstream licenses. Listing content and links belong to their organisers.
