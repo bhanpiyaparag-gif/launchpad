@@ -367,7 +367,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div id=interestBox hidden><form class=row id=search></form><small>Separate interests with commas. Any matching topic counts. Remove a topic with ×.</small></div>
 </div>
 <div id=cards></div><button hidden id=more onclick="limit+=24;render()"></button>
-<footer class="row between wrap"><span>Launchpad</span><button onclick="updates()">View updates</button><button onclick="alertInbox()">Alerts</button><button onclick="profile()">Student profile</button><button onclick="scrollTo({top:0,behavior:'smooth'})">Back to top ↑</button></footer>
+<footer class="row between wrap"><span>Launchpad</span><button onclick="updates()">View updates</button><button onclick="alertInbox()">Alerts</button><button onclick="profile()">Student profile</button><button type="button" onclick="window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})">Back to top ↑</button></footer>
 </main><style>.writing,.cloudBox{margin:16px 0;padding:16px;border-radius:16px;background:#e3f2eb;color:#173c30;font-size:16px;overflow-wrap:anywhere}.writing button,.cloudBox button{margin:4px 6px 4px 0;font-size:14px}.writing summary{font-size:16px;cursor:pointer}.writing textarea{min-height:120px}.writing small,.cloudBox small{color:#365048}.writing p,.cloudBox p{color:#274337}.cloudBox a{text-decoration:underline}.writing [role=status],.cloudBox [role=status]{white-space:pre-wrap;line-height:1.45}#toolbar{max-width:100%}</style><div id=notice role=status></div><dialog aria-label="Launchpad workspace"></dialog>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;').replaceAll("'",'&#39;')
@@ -1233,7 +1233,7 @@ function preparePair(i){
  let key=0;for(let j=0;j<input.length;j++)key=(Math.imul(31,key)+input.charCodeAt(j))|0
  if(!r.packet||r.packet.key!==key){
   const old=r.packet,generated=composePair(i,analyzeRole(i))
-  r.packet={key,generated,edits:old?.edits||[null,null],stale:(old?.edits||[]).map(v=>v!=null)}
+  r.packet={key,generated,edits:old?.edits||[null,null],stale:(old?.edits||[null,null]).map(v=>v!=null)}
  }
  return r.packet
 }

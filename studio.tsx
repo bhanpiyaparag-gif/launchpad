@@ -69,6 +69,41 @@ function mount(){
 }
 new MutationObserver(mount).observe(dlg,{childList:true,attributes:true,attributeFilter:['open']})
 mount()
+const pagesHome='https://bhanpiyaparag-gif.github.io/launchpad/'
+const cloudHome='https://launchpad-open.supplecypress128.chatgpt.site'
+const onPages=location.origin+location.pathname.replace(/index\.html$/,'')===pagesHome
+const requestLink=new URLSearchParams(location.search).get('connect')
+const validKey=(x:string)=>/^[a-zA-Z0-9_-]{43}$/.test(x||'')
+const encodeKey=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+async function connectPages(){
+ const verifier=encodeKey(crypto.getRandomValues(new Uint8Array(32)))
+ sessionStorage.setItem('lp-proof',verifier)
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))
+ location.assign(cloudHome+'/?connect='+encodeKey(new Uint8Array(hash)))
+}
+function ApproveDevice(){
+ const [account,setAccount]=useState(null),[note,msg]=useState('Checking sign-in…')
+ useEffect(()=>{api('me').then(v=>{setAccount(v);msg('')}).catch(()=>msg('Sign-in unavailable. Please try again.'))},[])
+ async function approve(){
+  msg('Connecting…')
+  try{
+   const grant=await api('link',{challenge:requestLink})
+   location.replace(pagesHome+'#connect='+grant.code)
+  }catch(e){msg(e.message)}
+ }
+ return <div className="cloudBox">
+  <p>Connect <strong>bhanpiyaparag-gif.github.io/launchpad</strong> to your Launchpad account on this personal browser for 30 days.</p>
+  <p>This lets the app read and sync your profile, drafts, bookmarks and reminder settings. Only connect on a trusted device. You can revoke linked devices in Cloud &amp; alerts.</p>
+  {account?.signed?<><p>{account.email||'Signed in'}</p><button className="primary" disabled={note==='Connecting…'} onClick={approve}>Connect this device</button></>:account&&<p><a href={'/signin-with-chatgpt?return_to='+encodeURIComponent('/?connect='+requestLink)} target="_top">Sign in with ChatGPT</a></p>}
+  <p role="status">{note}</p><a href={pagesHome}>Cancel and return to Launchpad</a>
+ </div>
+}
+if(location.origin===cloudHome&&validKey(requestLink)){
+ dlg.innerHTML='<h2>Connect Launchpad</h2><div id="approve"></div>'
+ createRoot(document.getElementById('approve')).render(<ApproveDevice/>)
+ if(!dlg.open)dlg.showModal()
+}
+
 let me=null,previous='',timer,enabled=false
 // GitHub Pages and guests also have a foreground reminder clock. It consumes
 // already loaded dates only. No account or remote data lookup is needed.
@@ -108,8 +143,9 @@ async function identify(){
  if(!enabled)localDeadlines()
  refreshAlertUI()
 }
-identify().then(()=>{previous=JSON.stringify(preferences())}).catch(()=>{bridgeState='Local alerts while this page is open. Export an .ics for a calendar alarm.';localDeadlines()})
+if(!onPages)identify().then(()=>{previous=JSON.stringify(preferences())}).catch(()=>{bridgeState='Local alerts while this page is open. Export an .ics for a calendar alarm.';localDeadlines()})
 function checkInbox(){
+ if(onPages)return
  if(!enabled)localDeadlines()
  if(me?.signed)identify().catch(()=>{})
 }
@@ -162,6 +198,7 @@ function Cloud(){
  <button disabled={busy} onClick={()=>run(async()=>{await subscribe();return 'Test accepted by push service. Check this device for delivery.'})}>{user.push?'Reconnect and test push':'Enable and test push'}</button></>}
  <p><button disabled={busy} onClick={()=>{if(confirm('Delete the backup and alerts and revoke the calendar URL?'))run(async()=>{enabled=false;clearTimeout(timer);await api('erase',{});localStorage.removeItem('lp-watch');return 'Cloud data deleted.'})}}>Delete cloud data</button></p>
  {user.mailAvailable&&<button disabled={busy||!link} onClick={()=>run(async()=>{await api('email',{enabled:!user.emailOn});return user.emailOn?'Email alerts off.':'Email alerts enabled for your signed-in address.'})}>{user.emailOn?'Disable email alerts':'Enable email alerts'}</button>}
+ <p><button disabled={busy} onClick={()=>{if(confirm('Disconnect all GitHub Pages devices and stop their push alerts?'))run(async()=>{await api('revoke',{});return 'GitHub Pages devices disconnected.'})}}>Revoke GitHub devices</button></p>
  <a target="_top" href="/signout-with-chatgpt?return_to=/" onClick={e=>{if(!confirm('Sign out and remove this browser’s workspace? Save a cloud copy first to keep your work.')){e.preventDefault();return}enabled=false;clearTimeout(timer);localStorage.removeItem('lp-watch');localStorage.removeItem('launchpadReal1')}}>Sign out and clear device</a></>}
  <p role="status">{note}</p>{!user&&!busy&&<p><a href="https://launchpad-open.supplecypress128.chatgpt.site/" target="_blank" rel="noopener">Open the hosted edition</a> · Browser data does not transfer between sites.</p>}
  <button disabled={busy} onClick={()=>{if(confirm('Remove all locally stored Launchpad drafts and profile details?')){localStorage.removeItem('lp-watch');localStorage.removeItem('launchpadReal1');location.reload()}}}>Clear local data</button>
@@ -172,3 +209,255 @@ window.openCloud=()=>{
  createRoot(document.querySelector('#account')).render(<Cloud/>)
  if(!dlg.open)dlg.showModal();dlg.scrollTop=0
 }
+// GitHub Pages runs the app, service worker and AI locally. Only the optional
+// account service lives on the Site. Its login cookies never cross origins.
+if(onPages)startPagesCloud()
+function startPagesCloud(){
+ const storage=localStorage
+ const deviceKey='launchpad-device-v1',syncKey='launchpad-sync-v1',feedKey='launchpad-directory-v1'
+ let device=storage.getItem(deviceKey)||'',snapshot=JSON.parse(storage.getItem(syncKey)||'null')
+ let server=null,ready=false,paused=false,conflict=false,busy=false,scheduled=0,notice='',status='',last='',pending=null
+ let redraw=()=>{},cloudRoot=null
+ const button=document.querySelector('button[onclick="openCloud()"]')
+ const update=()=>{
+  bridgeState=status
+  if(button){
+   button.title=status
+   button.textContent=conflict?'Review sync':paused?'Retry sync':'Cloud & alerts'
+  }
+  refreshAlertUI();redraw()
+ }
+ const setStatus=s=>{status=s;update()}
+ const current=()=>JSON.stringify(S)
+ const remember=rev=>{
+  snapshot={rev,base:S.base,dirty:false}
+  last=current()
+  storage.setItem(syncKey,JSON.stringify(snapshot))
+ }
+ const hasWork=()=>Object.keys(S.items).length||S.tags.length||Object.values(S.p).some(Boolean)
+ const staticReceive=window.receiveFeed
+ window.receiveFeed=next=>{if(!device&&!storage.getItem(feedKey)){staticReceive(next);original=feed}}
+ let original=feed
+ function applyFeed(next){
+  if(!next)return
+  const ids=new Map(next.entries.map((e,i)=>[String(e.ref),i]))
+  const map=i=>ids.get(String(feed.entries[i]?.ref))
+  const items={}
+  for(const [i,item] of Object.entries(S.items)){
+   const j=map(i)
+   if(j==null){
+    if(!Object.keys(item).length)continue
+    throw Error('A saved listing is missing from the cloud directory. Your work stays on this device.')
+   }
+   items[j]=item
+  }
+  if(device)storage.setItem(feedKey,JSON.stringify(next))
+  feed=next;data=listings(feed);S.items=items
+  // The cloud inbox supplies current indices and deduplicates reminders.
+  storage.setItem('launchpadReal1',current())
+ }
+ try{
+  const cache=storage.getItem(feedKey)
+  if(cache){feed=JSON.parse(cache);data=listings(feed);render()}
+ }catch{storage.removeItem(feedKey)}
+ function forget(){
+  device='';snapshot=null;ready=false;enabled=false;conflict=false;paused=false
+  clearTimeout(scheduled)
+  storage.removeItem(deviceKey);storage.removeItem(syncKey)
+  server=null;alertList=[]
+  try{applyFeed(original);storage.removeItem(feedKey)}catch{}
+ }
+ async function request(op,fields={},keepalive=false){
+  const token=device
+  const body=JSON.stringify({op,token,...fields})
+  const res=await fetch(cloudHome+'/api/pages',{
+   method:'POST',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+   headers:{'Content-Type':'text/plain;charset=UTF-8'},body,
+   keepalive:keepalive&&new Blob([body]).size<60000,signal:AbortSignal.timeout(25000)
+  })
+  if(token!==device||storage.getItem(deviceKey)!==(device||null))throw Error('This device changed. Reopen Launchpad.')
+  const answer=await res.json()
+  if(res.status===401&&op!=='exchange'){forget();throw Error('Your device link expired. Connect again to resume.')}
+  if(!res.ok)throw Object.assign(Error(answer.message||'Unable to sync.'),{code:res.status})
+  return answer
+ }
+ function refreshWorkspace(){
+  interests();render();refreshAlertUI()
+ }
+ function applyWorkspace(value){
+  if(!value?.p||!value.items)throw Error('Cloud copy unavailable.')
+  storage.setItem('launchpadReal1',JSON.stringify(value))
+  S=value;remember(server.rev);conflict=false;enabled=true;ready=true
+  refreshWorkspace()
+ }
+ function syncSoon(delay=850){
+  clearTimeout(scheduled)
+  if(!ready||conflict||!device)return
+  scheduled=setTimeout(()=>perform(()=>save()),delay)
+ }
+ window.syncWatch=()=>{
+  if(!device){localDeadlines();return}
+  if(!ready||conflict||current()===last)return
+  if(!snapshot.dirty){snapshot.dirty=true;storage.setItem(syncKey,JSON.stringify(snapshot))}
+  syncSoon()
+ }
+ async function save(replace=false){
+  if(!device||!server||conflict&&!replace)return
+  if(!replace&&current()===last&&!snapshot?.dirty)return
+  const raw=current(),value=JSON.parse(raw)
+  const refs=Object.fromEntries(Object.keys(value.items).map(i=>[i,String(feed.entries[i]?.ref)]))
+  setStatus('Saving changes…')
+  const result=await request('save',{workspace:value,refs,rev:replace?server.rev:snapshot.rev},true)
+  server={...server,...result,workspace:value}
+  conflict=false;enabled=true;ready=true;paused=false
+  remember(result.rev);last=raw
+  if(current()!==raw)window.syncWatch()
+  setStatus('Synced · Deadline checks run hourly.')
+ }
+ function useRemote(){
+  const cloud=server.workspace
+  if(!cloud)throw Error('No cloud copy found.')
+  applyWorkspace(cloud)
+  setStatus('Synced · Deadline checks run hourly.')
+ }
+ async function pull(force=false){
+  if(!device)return
+  const prev=server
+  const state=await request('state',{rev:force||!prev?null:prev.rev,at:storage.getItem(feedKey)?feed.at:null})
+  if(dlg.open&&!dlg.querySelector('#pagesCloud')&&(state.directory||state.changed)){pending=true;return}
+  pending=false
+  if(state.directory){
+   applyFeed(state.directory)
+   if(!dlg.open||dlg.querySelector('#pagesCloud'))render()
+  }
+  server={...state,workspace:state.changed?state.workspace:prev?.workspace}
+  alertList=state.alerts||[]
+  paused=false
+  if(conflict){update();return}
+  const first=!snapshot||snapshot.base!==S.base
+  const remoteChanged=!first&&snapshot.rev!==state.rev
+  const dirty=snapshot?.dirty||(ready&&current()!==last)
+  if(first||remoteChanged){
+   if(server.workspace&&(!hasWork()||(!first&&!dirty)||JSON.stringify(server.workspace)===current())){
+    useRemote()
+    if(!server.calendar)await save(true)
+    return
+   }
+   if(!server.workspace&&first&&!state.watch){await save(true);return}
+   if(!server.workspace&&state.watch&&first&&!hasWork()){
+    S.tags=state.watch.tags
+    for(const [k,lead] of Object.entries(state.watch.saved))S.items[k]={saved:true,lead}
+    refreshWorkspace();await save(true);return
+   }
+   conflict=true
+   setStatus('Changes are paused. Choose which workspace to keep.')
+   return
+  }
+  enabled=true;ready=true
+  if(dirty){await save();return}
+  remember(state.rev)
+  setStatus('Synced · Deadline checks run hourly.')
+ }
+ async function perform(fn){
+  if(busy){if(snapshot?.dirty)syncSoon(1200);return}
+  busy=true;notice='';update()
+  try{await fn()}
+  catch(e){
+   if(e.code===409){
+    conflict=true
+    try{await pull(true)}catch{server=null;conflict=false;paused=true}
+    setStatus('Another device made changes. Choose a copy in Cloud & alerts.')
+   }else{
+    paused=!!device
+    setStatus(e instanceof TypeError||e.name==='TimeoutError'?'Connection interrupted. Local work is safe. Retry when online.':e.message)
+   }
+  }finally{busy=false;update()}
+ }
+ const refresh=()=>{if(device&&!busy&&!document.hidden&&!conflict)perform(()=>pull());else if(!device)localDeadlines()}
+ window.addEventListener('online',refresh)
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)refresh()
+  else if(snapshot?.dirty&&!busy&&!conflict&&ready)perform(()=>save())
+ })
+ window.addEventListener('pagehide',()=>{if(ready&&snapshot?.dirty&&!busy&&!conflict)perform(()=>save())})
+ window.addEventListener('storage',e=>{
+  if(e.key===deviceKey&&e.newValue!==device){device='';ready=false;location.reload()}
+  if(e.key===syncKey&&e.newValue){
+   snapshot=JSON.parse(e.newValue)
+   if(!snapshot.dirty)last=current()
+  }
+ })
+ dlg.addEventListener('close',()=>{redraw=()=>{};if(pending)refresh()})
+ setInterval(refresh,60000)
+ async function pushTest(){
+  if(!isSecureContext||!('serviceWorker' in navigator)||!('Notification' in window)||!('PushManager' in window))
+   throw Error('Use a push-compatible browser. On iPhone, add Launchpad to your Home Screen and open it there.')
+  if(await Notification.requestPermission()!=='granted')throw Error('Notifications are off. Allow them for this site in browser settings.')
+  await navigator.serviceWorker.register('./push.js',{scope:'./'})
+  const worker=await navigator.serviceWorker.ready
+  const sub=await worker.pushManager.getSubscription()||await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:server.key})
+  await request('push',{sub:sub.toJSON()})
+  server.push=true;notice='The push service accepted the test. Check this device for delivery.'
+ }
+ function Dashboard(){
+  const [,set]=useState(0)
+  useEffect(()=>{redraw=()=>set(n=>n+1);return()=>{redraw=()=>{}}},[])
+  const calendar=server?.calendar?cloudHome+'/calendar/'+server.calendar+'.ics':''
+  const webcal=calendar.replace('https:','webcal:')
+  const done=fn=>()=>perform(fn)
+  return <div className="cloudBox">
+   <p role="status">{notice||status}</p>
+   {!device?<><h3>Take your workspace with you</h3>
+    <p>Connect with ChatGPT to sync this browser’s profile, drafts, applications and reminder settings for 30 days. Use a personal browser. Resume files stay on your device.</p>
+    <button className="primary" disabled={busy} onClick={done(connectPages)}>Connect cloud</button>
+    <p>Without sync, alerts appear while Launchpad is open. You can still export calendar alarms.</p></>:
+    <>
+     {conflict&&server?<><h3>Choose your workspace</h3>
+      <p>Keep this device’s work or load your cloud copy. This replaces the other copy, including its reminder settings.</p>
+      {!server.workspace&&<p>Reminder settings from an earlier session are already on this account. Keep this device to replace them, or disconnect to leave them unchanged.</p>}
+      {server.workspace&&<button disabled={busy} onClick={done(()=>{if(confirm('Replace this browser’s work with the cloud copy?'))useRemote()})}>Use cloud copy</button>}
+      <button disabled={busy} onClick={done(()=>{if(confirm('Use this device and overwrite the cloud copy and reminder settings?'))return save(true)})}>Keep this device’s copy</button></>:
+      <button disabled={busy} onClick={done(()=>pull(true))}>{paused?'Retry connection':'Sync now'}</button>}
+     {calendar&&!conflict&&<>
+      <h3>Background notifications</h3>
+      <p>Get new matches, saved updates and due dates on this device. Pick a reminder time in each listing. On iPhone, install Launchpad on your Home Screen first.</p>
+      <button className="primary" disabled={busy} onClick={done(pushTest)}>{server.push?'Send test notification':'Enable & test notifications'}</button>
+      {server.push&&<button disabled={busy} onClick={done(async()=>{await request('unpush');server.push=false;notice='Device notifications disabled.'})}>Turn off push</button>}
+      <h3>Calendar subscription</h3>
+      <p>{Object.values(preferences().saved).filter(Boolean).length} active reminders. Subscribe once. Your calendar checks for new dates and removals on its own schedule.</p>
+      <p><a href={webcal}>Subscribe in calendar app</a> · <a href={'https://calendar.google.com/calendar/render?cid='+encodeURIComponent(webcal)} rel="noopener noreferrer" target="_blank">Google Calendar</a></p>
+      <label>Private subscription URL<input readOnly value={calendar} onFocus={e=>e.target.select()}/></label>
+      <small>Anyone with this link can read your reminder events. Add it by URL, not by importing a file. Some calendars need their own alert settings.</small>
+      <p><button onClick={done(async()=>{await navigator.clipboard.writeText(calendar);notice='Subscription URL copied.'})}>Copy calendar URL</button></p>
+     </>}
+     <button disabled={busy} onClick={done(async()=>{if(!confirm('Disconnect this browser and stop its push alerts? Your cloud and local copies will remain.'))return;await request('disconnect');forget();location.reload()})}>Disconnect device</button>
+     <p><a href={cloudHome+'/?account=1'} target="_blank" rel="noopener noreferrer">Manage linked devices and cloud data</a></p>
+    </>}
+   <button disabled={busy} onClick={done(async()=>{if(!confirm('Clear this browser’s local Launchpad workspace? Cloud copies stay available.'))return;if(device)await request('disconnect');forget();storage.removeItem('launchpadReal1');storage.removeItem(feedKey);location.reload()})}>Clear local data</button>
+  </div>
+ }
+ window.openCloud=()=>{
+  cloudRoot?.unmount()
+  dlg.innerHTML='<div class="row between"><h2>Cloud &amp; alerts</h2>'+closeBtn+'</div><div id="pagesCloud"></div>'
+  cloudRoot=createRoot(document.querySelector('#pagesCloud'));cloudRoot.render(<Dashboard/>)
+  if(!dlg.open)dlg.showModal()
+  dlg.scrollTop=0
+ }
+ const code=new URLSearchParams(location.hash.slice(1)).get('connect')
+ if(code){
+  history.replaceState(null,'',location.pathname)
+  const verifier=sessionStorage.getItem('lp-proof')
+  sessionStorage.removeItem('lp-proof')
+  setStatus('Connecting your device…')
+  window.openCloud()
+  perform(async()=>{
+   if(!validKey(code)||!validKey(verifier))throw Error('Start the connection again from this browser.')
+   const result=await request('exchange',{code,verifier})
+   device=result.token;storage.setItem(deviceKey,device)
+   snapshot=null;storage.removeItem(syncKey)
+   await pull(true)
+  })
+ }else if(device){setStatus('Checking cloud workspace…');refresh()}
+ else{setStatus('Local reminders while Launchpad is open.');localDeadlines()}
+}
+if(location.origin===cloudHome&&location.search==='?account=1')window.openCloud()

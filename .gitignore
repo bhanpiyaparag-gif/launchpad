@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/
+.env*
+.dev.vars*
+*.log
+.DS_Store
+__pycache__/

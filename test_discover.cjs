@@ -74,6 +74,15 @@ async function verify(){
   await send('touchEnd')
   assert.equal(await active(),expected)
  }
+ for(const width of [390,1366]){
+  await p.setViewportSize({width,height:844})
+  await p.emulateMedia({reducedMotion:width===390?'reduce':'no-preference'})
+  const top=p.getByRole('button',{name:/Back to top/})
+  await top.scrollIntoViewIfNeeded()
+  assert(await p.evaluate(()=>scrollY>500))
+  await top.click()
+  await p.waitForFunction(()=>window.scrollY===0,null,{polling:50,timeout:3000})
+ }
  await p.locator('.popular button').first().click()
  assert.equal(await p.inputValue('#query'),'AI')
  assert(await p.locator('.entrytitle').count()>0)

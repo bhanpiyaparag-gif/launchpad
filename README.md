@@ -1,6 +1,6 @@
 # Launchpad
 
-[Open Launchpad](https://launchpad-open.supplecypress128.chatgpt.site/)
+[Open Launchpad](https://bhanpiyaparag-gif.github.io/launchpad/)
 
 Discover student opportunities, import a résumé and take an application from a shortlist to a reviewed draft. Applications and emails are never submitted automatically.
 
@@ -16,11 +16,19 @@ Discover student opportunities, import a résumé and take an application from a
 
 The model runs locally in a dedicated web worker. Qwen2.5 0.5B Instruct (Apache 2.0) downloads from [Hugging Face](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) with an ONNX runtime from jsDelivr. Allow roughly 820 MB plus several GB of free memory. Browser caching is best effort. Use a desktop for generation. No AI key or payment is required. The model may invent facts. Phrase highlighting is a heuristic. Inputs are not sent to a generation API. Asset servers receive normal network metadata.
 
-The app stores unencrypted drafts and profiles in this browser. Avoid shared devices. Optional hosted sign-in uses ChatGPT identity. **Save cloud copy** writes a private snapshot including profile, notes, drafts and settings to hosted object storage. Restore explicitly on another device. Independent reminder sync sends topic tags, saved listing IDs and reminder lead times. Private calendar URLs grant read access to those events. Copy into Google Calendar under From URL. Refresh and alarm support depend on the calendar client. Delete cloud data to revoke the link. Clear local data separately.
+The app stores unencrypted drafts and profiles in your browser. Use a personal device. Raw résumé files stay on the device. Connecting cloud sync shares the profile and text you saved, including notes, drafts, interests, applications and reminder settings.
+
+## Connect from GitHub Pages
+
+1. Open **Cloud & alerts → Connect cloud**. Sign in with ChatGPT on the Launchpad service and select **Connect this device**. You return to GitHub Pages automatically. Each link lasts 30 days.
+2. If both sides have work, review the choice before replacing a copy. Auto-sync sends local edits after a short delay. Keep the tab open until it says **Synced**. Other open devices check about once a minute. Conflicting edits pause sync until you choose a copy.
+3. Choose **Enable & test notifications** and allow notifications on each device. On iPhone, open Launchpad from the Home Screen. A successful push test means the provider accepted it. Check the device for receipt.
+4. Open an opportunity and choose a reminder lead time. Under **Cloud & alerts**, subscribe once using your calendar app or copy the private URL into a calendar’s subscription settings. Anyone with this URL can read the events. Calendar refresh intervals and alarm support vary.
+5. **Disconnect device** stops sync and push for that browser. **Manage linked devices and cloud data** lets you revoke GitHub devices or delete the cloud copy, alerts and calendar link. Clear local data separately.
 
 ## Deadline reminders
 
-Select a lead time for each saved opportunity. Off disables reminders. The hosted edition runs an independent hourly check against the latest known dates. A visitor must enable reminder sync for checks while their browser is closed, then enable push or use a calendar subscription for device alerts. Signed-out and GitHub Pages visitors get foreground reminders in Alerts while the page is open and can export calendar alarms.
+The service checks deadlines hourly, independent of the four-day opportunity refresh. Connected devices share the service directory, account, calendar and notification inbox. Signed-out visitors get foreground reminders while the app is open and can export individual calendar alarms.
 
 Schedule a separate hourly GET to /api/reminders and repeat while more is true. Compare checkedAt with GET /api/reminders/status. These endpoints return only clock status. The worker reads the stored directory without calling listing providers. It catches up overdue reminders before expiry. It evaluates explicit offsets as instants and date-only lead days at midnight UTC. Each account has its own delivery log. A known deadline extension rearms the alert. Cancellations and expiry stop outstanding retries. A provider failure does not block the in-app entry. Retryable deliveries are attempted on subsequent passes.
 
@@ -30,7 +38,7 @@ A deadline change can only take effect once it is in the saved feed. Background 
 
 Use a new repository with main as default branch. Upload the extracted source, including .github and .gitignore. Never upload personal documents or the Mac installer directory. In Settings → Pages choose GitHub Actions. Enable Actions, allow the refresh workflow to commit to main, and run Publish Launchpad. The scheduled four-day Python refresh updates the directory and triggers a Pages build. Confirm the workflow passes. External sources can time out or block requests. 200 active links is a replenishment target, never a guarantee.
 
-GitHub Pages serves the local-first version including the AI writer. Cloud controls link to the hosted edition. The two origins have separate storage. To run locally, install Node 24, pnpm 11.25, Python 3 and Chrome. Run these commands.
+GitHub Pages serves the local-first version including the AI writer. The live GitHub origin and return path are fixed in api.js and studio.tsx. Forks must configure their own backend and exact approved origin. Only host trusted code on the same github.io origin, since other projects there share browser storage. To run locally, install Node 24, pnpm 11.25, Python 3 and Chrome. Run these commands.
 
     pnpm install --frozen-lockfile --ignore-scripts
     pnpm build
@@ -49,4 +57,4 @@ The original directory uses HTML and JavaScript. The AI editor and cloud control
 
 ## Credits
 
-Font licences are under licenses. PDF.js is embedded with its Apache 2.0 notice. React, Transformers.js and other dependencies retain their upstream licenses. Listing content and links belong to their organisers.
+See dmsans.txt and dmserifdisplay.txt for the font licences. PDF.js is embedded with its Apache 2.0 notice. React, Transformers.js and other dependencies retain their upstream licenses. Listing content and links belong to their organisers.

@@ -10,7 +10,7 @@ const timestamp=v=>Number.isSafeInteger(v)&&v>=0
 const flag=v=>typeof v==='boolean'
 const itemIndex=k=>/^(?:0|[1-9]\d{0,5})$/.test(k)
 const validLead=v=>[0,1,3,7,14].includes(v)
-const stringList=v=>Array.isArray(v)&&v.length<=100&&v.every(t=>typeof t==='string'&&t.length<=100)
+const stringList=v=>Array.isArray(v)&&v.length<=100&&v.every(t=>typeof t==='string'&&t.length<=160)
 function shape(fields,required=[]){
  return v=>plain(v)&&required.every(k=>Object.hasOwn(v,k))&&
   Object.keys(v).every(k=>Object.hasOwn(fields,k)&&fields[k](v[k]))
@@ -20,7 +20,7 @@ const tuple=(size,check)=>v=>Array.isArray(v)&&v.length===size&&v.every(x=>check
 const profileShape=shape(Object.fromEntries('name contact phone edu school degree major year skills project action result more'.split(' ').map(k=>[k,textField])))
 const messageShape=shape({email:textField,subject:textField,body:textField,manual:flag},['subject','body'])
 const packetShape=shape({
- key:Number.isSafeInteger,generated:tuple(2,textField),edits:tuple(2,x=>x===null||textField(x)),stale:tuple(2,flag)
+ key:Number.isSafeInteger,generated:tuple(2,textField),edits:tuple(2,x=>x===null||textField(x)),stale:v=>Array.isArray(v)&&v.length<=2&&v.every(x=>x===null||flag(x))
 },['key','generated','edits'])
 const itemShape=shape({
  saved:flag,lead:validLead,checks:tuple(6,flag),pausedChecks:tuple(6,flag),
@@ -39,7 +39,7 @@ const pushShape=shape({
  keys:shape({auth:x=>typeof x==='string'&&/^[\w-]{22}(?:==)?$/.test(x),p256dh:x=>typeof x==='string'&&/^[\w-]{87}=?$/.test(x)},['auth','p256dh'])
 },['endpoint','keys'])
 const emptyShape=shape({})
-const bodyLimits={'/api/backup':800000,'/api/watch':80000,'/api/push':4096,'/api/email':256,'/api/erase':128}
+const bodyLimits={'/api/link':512,'/api/revoke':128,'/api/backup':800000,'/api/watch':80000,'/api/push':4096,'/api/email':256,'/api/erase':128}
 async function readLimitedJSON(req,limit){
  const length=req.headers.get('content-length')
  if(length!==null&&(!/^\d+$/.test(length)||Number(length)>limit))return {error:fail('Request too large',413)}
@@ -84,14 +84,14 @@ async function push(s,keys,body,ttl=21600){
  const payload=await buildPushPayload({data:body,options:{ttl}},s,keys)
  return fetch(s.endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(5000)})
 }
-function calendarFile(feed,saved){
+function calendarFile(feed,saved,revision=0){
  const date=v=>new Date(v).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
  const clean=t=>String(t).replace(/[\r\n]/g,' ').replace(/([\\,;])/g,'\\$1')
  let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Deadline Calendar//EN','X-WR-CALNAME:Launchpad deadlines','X-PUBLISHED-TTL:PT6H']
  for(const [id,lead] of Object.entries(saved)){
  const e=feed.entries[id],r=e?.row
  if(!r||!lead||until(r)<Date.now())continue
- lines.push('BEGIN:VEVENT','UID:lp-'+id+'@launchpad','DTSTAMP:'+date(feed.at),'SEQUENCE:'+Math.floor(Date.parse(feed.at)/1000),r[5].length===10?'DTSTART;VALUE=DATE:'+r[5].replaceAll('-',''):'DTSTART:'+date(r[5]),'SUMMARY:'+clean(r[0]+' - '+r[1]),'URL:'+r[9],'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Application deadline','TRIGGER:-P'+lead+'D','END:VALARM','END:VEVENT')
+ lines.push('BEGIN:VEVENT','UID:lp-'+id+'@launchpad','DTSTAMP:'+date(feed.at),'SEQUENCE:'+Math.max(revision,Math.floor(Date.parse(feed.at)/1000)),r[5].length===10?'DTSTART;VALUE=DATE:'+r[5].replaceAll('-',''):'DTSTART:'+date(r[5]),'SUMMARY:'+clean(r[0]+' - '+r[1]),'URL:'+r[9],'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Application deadline','TRIGGER:-P'+lead+'D','END:VALARM','END:VEVENT')
  }
  return [...lines,'END:VCALENDAR',''].join('\r\n')
 }
@@ -133,6 +133,7 @@ async function tick(b,origin,env){
  if(mail&&env.RESEND_API_KEY&&env.MAIL_FROM)try{
  await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[mail],subject:'Your Launchpad updates',text:updates.slice(0,12).map(a=>a.title+' — '+a.body).join('\n')+'\nReview or disable alerts at '+origin}),signal:AbortSignal.timeout(6000)})
  }catch{}
+ await deliverDevices(b,obj.key.slice(6),origin,updates.length+' new Launchpad alerts. Open to review.',21600,'news-'+feed.at)
  const s=await read(b,obj.key.replace('watch/','push/'),null)
  if(s)try{
  const res=await push(s,await vapid(b,origin),updates.length+' new Launchpad alerts. Open to review.')
@@ -143,8 +144,109 @@ async function tick(b,origin,env){
  }while(cursor)
  }finally{await b.delete('lease')}
 }
+// GitHub Pages uses the authenticated Site to approve a limited device grant.
+// The caller cannot supply a user ID. No Site cookies or gateway headers are
+// used on the cross-origin endpoint. Only a short-lived proof-bound code returns.
+const pagesOrigin='https://bhanpiyaparag-gif.github.io'
+const proof=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{43}$/.test(x)
+const randomKey=()=>enc(crypto.getRandomValues(new Uint8Array(32)))
+async function digest(x){return enc(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x))))}
+const grantKey=async code=>'grant/'+await digest(code)
+async function pagesBridge(req,b,origin){
+ const denied=()=>fail('Reconnect this device from Cloud & alerts.',401)
+ if(req.method!=='POST'||!/^text\/plain(?:;|$)/i.test(req.headers.get('Content-Type')||''))return fail('Unsupported request',405)
+ const {error,value:v}=await readLimitedJSON(req,820000)
+ if(error)return error
+ if(!plain(v))return fail('Invalid request')
+ if(v.op==='exchange'){
+  if(!proof(v.code)||!proof(v.verifier))return denied()
+  const key=await grantKey(v.code),grantObj=await b.get(key),grant=await grantObj?.json()
+  if(!grant||grant.expires<=Date.now()||grant.challenge!==await digest(v.verifier))return denied()
+  const marker=await b.put(key,'null',{onlyIf:{etagMatches:grantObj.etag}}).catch(()=>null)
+  if(!marker)return denied()
+  await b.delete(key)
+  const token=randomKey(),id=await digest(token)
+  await write(b,'device/'+id,{uid:grant.uid,epoch:grant.epoch,expires:Date.now()+30*86400000})
+  return json({token})
+ }
+ if(!proof(v.token))return denied()
+ const id=await digest(v.token),device='device/'+id,entry=await read(b,device,null)
+ if(!entry||entry.expires<=Date.now())return denied()
+ const uid=entry.uid,epoch=await read(b,'epoch/'+uid,'')
+ if(entry.epoch!==epoch)return denied()
+ const dest='linked/'+uid+'/'+id
+ if(v.op==='disconnect'){
+  await b.delete([device,dest])
+  return json({ok:true})
+ }
+ if(v.op==='unpush'){await b.delete(dest);return json({ok:true})}
+ if(v.op==='push'){
+  if(!validPush(v.sub))return fail('Invalid push subscription')
+  const existing=await read(b,dest,null)
+  if(existing&&Date.now()-existing.tested<60000)return fail('Wait one minute before another test.',429)
+  try{
+   const response=await push(v.sub,await vapid(b,origin),'Launchpad test · Alerts are connected.')
+   if(!response.ok)return fail('Push service rejected the test.',502)
+   await write(b,dest,{sub:v.sub,tested:Date.now(),expires:entry.expires})
+   return json({ok:true})
+  }catch{return fail('Could not reach your push service. Try again.',502)}
+ }
+ if(!['state','save'].includes(v.op))return fail('Unknown operation')
+ const backup='backup/'+uid,watchKey='watch/'+uid
+ const [obj,w,source]=await Promise.all([b.get(backup),read(b,watchKey,null),read(b,'directory',{feed:seed})])
+ const rev=obj?.etag||'',directory=source.feed
+ if(v.op==='state'){
+  const changed=rev!==v.rev
+  const workspace=changed&&obj?await obj.json():null
+  if(workspace&&!backupShape(workspace))return fail('Unsupported saved workspace.',422)
+  return json({rev,changed,workspace,watch:w?{tags:w.tags,saved:w.saved}:null,
+   directory:v.at===directory.at?undefined:directory,calendar:w?.token,
+   alerts:await deadlineInbox(b,uid),push:!!await b.head(dest),key:(await vapid(b,origin)).publicKey})
+ }
+ if(v.rev!==rev)return fail('Workspace changed on another device.',409)
+ if(!backupShape(v.workspace)||!plain(v.refs))return fail('Unsupported workspace. Keep your local copy.')
+ const saved={}
+ for(const [i,item] of Object.entries(v.workspace.items)){
+  const record=directory.entries[i]
+  if(!record||!record.ref||String(record.ref)!==v.refs[i])return fail('Directory changed. Refresh before syncing.',422)
+  if(item.saved)saved[i]=item.lead||0
+ }
+ const raw=JSON.stringify(v.workspace)
+ if(new TextEncoder().encode(raw).length>800000)return fail('Workspace exceeds the cloud size limit.',413)
+ const next=await b.put(backup,raw,{onlyIf:obj?{etagMatches:rev}:{etagDoesNotMatch:'*'}})
+ if(!next)return fail('Workspace changed on another device.',409)
+ const token=w?.token||crypto.randomUUID()
+ await write(b,'calendar/'+token,uid)
+ if((await b.head(backup))?.etag!==next.etag)return fail('Workspace changed on another device.',409)
+ await write(b,watchKey,{token,tags:v.workspace.tags,saved,revision:Math.max((w?.revision||0)+1,Math.floor(Date.now()/1000))})
+ return json({rev:next.etag,calendar:token})
+}
+async function deliverDevices(b,uid,origin,body,ttl,stamp){
+ const items=await b.list({prefix:'linked/'+uid+'/',limit:1000})
+ const outcomes=await Promise.all(items.objects.map(async({key})=>{
+  const item=await read(b,key,null)
+  if(!item)return true
+  if(item.expires<=Date.now()){await b.delete(key);return true}
+  const channel=stamp.startsWith('due-')?'deadlineStamp':'newsStamp'
+  if(item[channel]===stamp)return true
+  try{
+   const r=await push(item.sub,await vapid(b,origin),body,ttl)
+   if([404,410].includes(r.status)){await b.delete(key);return true}
+   if(r.ok){if((await read(b,key,null))?.tested===item.tested)await write(b,key,{...item,[channel]:stamp});return true}
+  }catch{}
+  return false
+ }))
+ return outcomes.every(Boolean)
+}
 export default {async fetch(req,env,ctx){
  const b=env.BUCKET,u=new URL(req.url),path=u.pathname,uid=req.headers.get('oai-authenticated-user-id')
+ if(path==='/api/pages'){
+  if(req.headers.get('origin')!==pagesOrigin||u.search)return fail('Denied',403)
+  const r=await pagesBridge(req,b,u.origin)
+  r.headers.set('Access-Control-Allow-Origin',pagesOrigin)
+  r.headers.set('Vary','Origin')
+  return r
+ }
  // Authenticated identity is supplied by the Sites gateway, never by the body or URL.
  if((path==='/api/me'||Object.hasOwn(bodyLimits,path))&&u.search)return fail('Unsupported parameters')
  if(uid&&(uid.length>512||/[\s\/\\?#\x00-\x1f\x7f]/.test(uid)))return fail('Invalid session',401)
@@ -167,7 +269,7 @@ export default {async fetch(req,env,ctx){
  const token=path.slice(10,-4),id=await read(b,'calendar/'+token,null)
  const w=id&&await read(b,'watch/'+id,null)
  if(!w||token!==w.token)return fail('Missing',404)
- return new Response(calendarFile((await read(b,'directory',{feed:seed})).feed,w.saved),{headers:{'Content-Type':'text/calendar; charset=utf-8','Cache-Control':'no-store'}})
+ return new Response(calendarFile((await read(b,'directory',{feed:seed})).feed,w.saved,w.revision),{headers:{'Content-Type':'text/calendar; charset=utf-8','Cache-Control':'no-store'}})
  }
  if(path==='/api/me'){
  if(!uid)return json({signed:false})
@@ -187,6 +289,17 @@ export default {async fetch(req,env,ctx){
  if(!Object.hasOwn(bodyLimits,path))return fail('Missing',404)
  const {value:v,error}=await readLimitedJSON(req,bodyLimits[path])
  if(error)return error
+ if(path==='/api/link'&&shape({challenge:proof},['challenge'])(v)){
+  const code=randomKey()
+  await write(b,await grantKey(code),{uid,challenge:v.challenge,expires:Date.now()+120000,epoch:await read(b,'epoch/'+uid,'')})
+  return json({code})
+ }
+ if((path==='/api/revoke'||path==='/api/erase')&&emptyShape(v)){
+  await write(b,'epoch/'+uid,randomKey())
+  const linked=await b.list({prefix:'linked/'+uid+'/'})
+  if(linked.objects.length)await b.delete(linked.objects.map(x=>x.key))
+  if(path==='/api/revoke')return json({ok:true})
+ }
  if(path==='/api/backup'&&backupShape(v)){
  await write(b,'backup/'+uid,v);return json({ok:true})
  }

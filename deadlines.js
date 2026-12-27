@@ -16,8 +16,9 @@ async function accountDeadlines(b,uid,feed,origin,env,ts){
  const pending=(old.pending||[]).filter(a=>state.reminded[a.index]===a.token)
  if(!fresh.length&&!old.pending?.length&&JSON.stringify(old.reminded)===JSON.stringify(state.reminded))return
  const [sub,mail]=await Promise.all([read(b,'push/'+uid,null),env.RESEND_API_KEY&&env.MAIL_FROM?read(b,'mail/'+uid,null):null])
+ const linked=(await b.list({prefix:'linked/'+uid+'/',limit:1})).objects.length>0
  for(const a of fresh){
-  if(sub||mail)pending.push({...a,token:state.reminded[a.index],push:!!sub,mail:!!mail})
+  if(linked||sub||mail)pending.push({...a,linked,token:state.reminded[a.index],push:!!sub,mail:!!mail})
  }
  const next={reminded:state.reminded,alerts:[...fresh,...old.alerts].slice(0,100),pending}
  // Record in-app delivery before contacting any optional provider.
@@ -38,6 +39,12 @@ async function accountDeadlines(b,uid,feed,origin,env,ts){
    }
   }catch{/* retry transient push failures on the next pass */}
  }
+ const mobile=pending.filter(a=>a.linked).sort(byDate)
+ if(mobile.length&&linked){
+  const ttl=Math.max(1,Math.min(86400,Math.floor((until(feed.entries[mobile[0].index].row)-Date.now())/1000)))
+  const message=mobile.length===1?'One application deadline is approaching. Open Launchpad to review.':mobile.length+' application deadlines are approaching.'
+  if(await deliverDevices(b,uid,origin,message,ttl,'due-'+mobile[0].at))mobile.forEach(a=>a.linked=false)
+ }
  const e=pending.filter(a=>a.mail).sort(byDate)
  if(e.length&&mail){
   try{
@@ -47,7 +54,7 @@ async function accountDeadlines(b,uid,feed,origin,env,ts){
    if(res.ok)e.forEach(a=>a.mail=false)
   }catch{/* retry email independently */}
  }
- next.pending=pending.filter(a=>(a.mail&&mail)||(a.push&&sub))
+ next.pending=pending.filter(a=>(a.linked&&linked)||(a.mail&&mail)||(a.push&&sub))
  if((await read(b,'watch/'+uid,null))?.token===w.token)await write(b,key,next)
  else await b.delete(key)
 }
