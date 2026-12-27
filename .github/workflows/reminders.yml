@@ -1,0 +1,40 @@
+name: Check Launchpad deadlines
+on:
+  schedule:
+    - cron: '27 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/reminders.yml']
+permissions: {}
+concurrency: launchpad-deadlines
+jobs:
+  check:
+    if: github.repository == 'bhanpiyaparag-gif/launchpad' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check due reminders without refreshing the directory
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request
+          url = 'https://launchpad-open.supplecypress128.chatgpt.site/api/reminders'
+          for batch in range(100):
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(url, timeout=45) as response:
+                          result = json.load(response)
+                      break
+                  except (OSError, ValueError):
+                      if attempt == 2:
+                          raise
+                      time.sleep(5)
+              if result.get('failed'):
+                  raise SystemExit('A reminder batch needs retry')
+              if result.get('more') is False and result.get('checkedAt'):
+                  print('Deadline check complete', result['checkedAt'])
+                  break
+              time.sleep(4 if result.get('busy') else 1)
+          else:
+              raise SystemExit('More batches remain')
+          PY
