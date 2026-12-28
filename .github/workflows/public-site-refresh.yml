@@ -1,0 +1,61 @@
+name: Refresh public Launchpad site
+on:
+  schedule:
+    - cron: '7 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/public-site-refresh.yml']
+permissions: {}
+concurrency:
+  group: launchpad-public-site-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'bhanpiyaparag-gif/launchpad' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Refresh public opportunities and verify the saved feed
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          from datetime import datetime, timezone
+          base = 'https://launchpad-open.supplecypress128.chatgpt.site'
+          def get(path, timeout):
+              request = urllib.request.Request(base + path, headers={'Cache-Control': 'no-cache'})
+              with urllib.request.urlopen(request, timeout=timeout) as response:
+                  return response.read().decode('utf-8')
+          result = json.loads(get('/api/check', 90))
+          fields = ('at', 'active', 'checked', 'added', 'issues')
+          if not isinstance(result, dict) or any(key not in result for key in fields):
+              raise SystemExit('Unexpected refresh response: expected timestamp, counts and issues')
+          at = result['at']
+          if not isinstance(at, str) or not at:
+              raise SystemExit('Missing refresh timestamp')
+          stamp = datetime.fromisoformat(at.replace('Z', '+00:00'))
+          if stamp.tzinfo is None:
+              raise SystemExit('Timestamp has no time zone')
+          age = (datetime.now(timezone.utc) - stamp).total_seconds()
+          if not -120 <= age <= 900:
+              raise SystemExit('Refresh timestamp is stale or invalid')
+          for verify in range(6):
+              if at in get('/feed.js', 45):
+                  break
+              time.sleep(5)
+          else:
+              raise SystemExit('Refresh timestamp was not persisted to the public feed')
+          active = int(result['active'])
+          added = int(result['added'])
+          checked = int(result['checked'])
+          issues = result['issues']
+          issue_count = len(issues) if isinstance(issues, (list, dict)) else int(bool(issues))
+          summary = f'## Public Launchpad refresh\n\n- Refreshed: {at}\n- Active: {active}\n- Checked: {checked}\n- Added: {added}\n- Issues: {issue_count}\n- Feed timestamp verified.\n'
+          print(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as file:
+              file.write(summary)
+          if active < 200:
+              raise SystemExit('Active directory coverage is below 200')
+          if issues:
+              print('::warning::Refresh reported source or listing issues; inspect the public source coverage before relying on it.')
+          PY
