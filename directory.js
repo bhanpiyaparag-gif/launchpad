@@ -55,7 +55,12 @@ function papers(s){
 function matchTopic(row,t){
  const q=t.trim().toLowerCase(),aliases={ai:'artificial intelligence machine learning',technology:'tech coding programming software engineering computer science',design:'ux ui graphic product',business:'entrepreneurship commerce',web:'frontend javascript',health:'medicine medical',climate:'sustainability environment'}
  if(!q)return false
- return row[6].toLowerCase().split(',').some(k=>k===q||q.length>2&&k.includes(q)||(aliases[k]||'').split(' ').includes(q)||q.length>2&&aliases[k]?.includes(q))||q.length>2&&(row[0]+' '+row[1]).toLowerCase().includes(q)
+ const tokens=text=>' '+text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu,' ').trim()+' '
+ const match=text=>/^[\p{L}\p{N}]{1,2}$/u.test(q)?tokens(text).includes(tokens(q)):text.toLowerCase().includes(q)
+ return match(row[0]+' '+row[1])||match(row[6])||row[6].toLowerCase().split(',').some(tag=>{
+  const k=tag.trim()
+  return Object.hasOwn(aliases,k)&&match(aliases[k])
+ })
 }
 function reminders(state,watch,alerts,ts){
  const sent={}

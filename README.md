@@ -6,9 +6,9 @@ Discover student opportunities, import a résumé and take an application from a
 
 ## Try it
 
-1. Upload a text PDF, DOCX or TXT file up to 5 MB, or paste text. Review the detected fields. PDF extraction reads up to 16 pages. Scans and Pages files need converting first.
+1. Upload a text PDF, DOCX or TXT file up to 5 MB, or paste text. Review the detected fields. PDF extraction reads up to 16 pages. Scans and Pages files need converting first. The published app loads its PDF tools and fonts on demand. Document processing stays in the browser.
 2. Enable profile ranking and choose interests. Filter the directory, check the official listing and save a role.
-3. Start an application. Use Essay, Resume, Cover letter or a published contact’s email editor. Expand **Write with AI**, set a prompt and word limit and generate a preview. Check all facts and the organiser’s rules. Edit the preview and choose **Use this draft**. Templates work without model downloads.
+3. Start an application. Use Essay, Resume, Cover letter or a published contact’s email editor. Expand **Write with AI**, set a prompt and word limit and generate a preview. Check all facts and the organiser’s rules. Generated previews fit the word limit. Choose **Show full draft** to inspect any omitted text. **Use this draft** copies your edits to the editor even if you go over the limit. Templates work without model downloads.
 4. Export PDFs and copy answers into the organiser’s form. Check eligibility and dates independently. Submit yourself.
 5. In Applications, select × and confirm to hide an application. Your checklist, drafts, notes, bookmark and reminders stay intact. Choose Start application again to restore progress. This does not withdraw any external submission.
 
@@ -28,7 +28,7 @@ The app stores unencrypted drafts and profiles in your browser. Use a personal d
 
 ## Deadline reminders
 
-The service checks deadlines hourly, independent of the four-day opportunity refresh. Connected devices share the service directory, account, calendar and notification inbox. Signed-out visitors get foreground reminders while the app is open and can export individual calendar alarms.
+The service checks deadlines hourly, independent of the four-day opportunity refresh. For dates without a published time, alarms fire at midnight UTC on the selected reminder day. Connected devices share the service directory, account, calendar and notification inbox. Signed-out visitors get foreground reminders while the app is open and can export individual calendar alarms.
 
 Schedule a separate hourly GET to /api/reminders and repeat while more is true. Compare checkedAt with GET /api/reminders/status. These endpoints return only clock status. The worker reads the stored directory without calling listing providers. It catches up overdue reminders before expiry. It evaluates explicit offsets as instants and date-only lead days at midnight UTC. Each account has its own delivery log. A known deadline extension rearms the alert. Cancellations and expiry stop outstanding retries. A provider failure does not block the in-app entry. Retryable deliveries are attempted on subsequent passes.
 

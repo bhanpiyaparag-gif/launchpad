@@ -64,6 +64,35 @@ test('four-day refresh boundaries across months and years',async()=>{
 })
 const hour=3600000
 const entry=(at,title='Student role')=>({row:[title,'University',0,'Remote',0,at,'Coding','','','https://example.org/']})
+const sequence=file=>Number(file.match(/SEQUENCE:(\d+)/)[1])
+test('calendar uses UTC all-day alarms, folds UTF-8, escapes text and advances watch revisions',async()=>{
+ const {api,b}=fixture(),now=Date.now
+ const at='2027-03-10T12:00:00Z',suffix='á🎓'.repeat(30)
+ const listing=entry('2027-03-15','Math, lab; field \\ X\r\nsecond line '+suffix)
+ listing.row[9]+='apply/'.repeat(30)
+ const feed={at,entries:[listing]}
+ try{
+  Date.now=()=>Date.parse(at)
+  await b.put('directory',JSON.stringify({feed}))
+  const watch=async lead=>(await (await api('api/watch','a',{tags:[],saved:{0:lead}})).json()).token
+  const token=await watch(1),calendar=()=>api('calendar/'+token+'.ics').then(x=>x.text())
+  const first=await calendar()
+  assert.match(first,/DTSTART;VALUE=DATE:20270315\r\n/)
+  assert.match(first,/TRIGGER;VALUE=DATE-TIME:20270314T000000Z\r\n/)
+  assert.ok(first.split('\r\n').every(line=>Buffer.byteLength(line)<=75))
+  const unfolded=first.replaceAll('\r\n ','')
+  assert.ok(unfolded.includes('SUMMARY:Math\\, lab\\; field \\\\ X\\nsecond line '+suffix+' - University\r\n'))
+  assert.ok(unfolded.includes('URL:'+listing.row[9]+'\r\n'))
+  assert.equal(await watch(3),token)
+  const changed=await calendar()
+  assert.match(changed,/TRIGGER;VALUE=DATE-TIME:20270312T000000Z\r\n/)
+  assert.ok(sequence(changed)>sequence(first))
+  Date.now=()=>Date.parse('2027-03-15T23:59:58.999Z')
+  assert.match(await calendar(),/BEGIN:VEVENT/)
+  Date.now=()=>Date.parse('2027-03-15T23:59:59Z')
+  assert.doesNotMatch(await calendar(),/BEGIN:VEVENT/)
+ }finally{Date.now=now}
+})
 test('deadline clock with no source requests, rescheduling, expiry and opt-out',async()=>{
  const {api,b,m}=fixture(),now=Date.now
  let time=Date.parse('2026-12-27T09:30:00Z')
@@ -202,11 +231,14 @@ test('Pages approval, scoped sync, optimistic writes, calendar updates and revoc
  const calendar=()=>api('calendar/'+saved.calendar+'.ics').then(x=>x.text())
  const listing=data.directory.entries[0];listing.row[5]='2099-12-01'
  b.put('directory',JSON.stringify({feed:{at:new Date().toISOString(),entries:[listing]}}))
- assert.match(await calendar(),/TRIGGER:-P3D/)
+ const firstCalendar=await calendar()
+ assert.match(firstCalendar,/TRIGGER;VALUE=DATE-TIME:20991128T000000Z/)
  workspace.items[0].lead=7
  const updated=await (await send({...save,rev:saved.rev})).json()
  assert.equal(updated.calendar,saved.calendar)
- assert.match(await calendar(),/TRIGGER:-P7D/)
+ const nextCalendar=await calendar()
+ assert.match(nextCalendar,/TRIGGER;VALUE=DATE-TIME:20991124T000000Z/)
+ assert.ok(sequence(nextCalendar)>sequence(firstCalendar))
  workspace.items[0].saved=false
  await send({...save,rev:updated.rev})
  assert.doesNotMatch(await calendar(),/BEGIN:VEVENT/)
@@ -236,4 +268,30 @@ test('linked browser push sends closed-tab alerts once per device and retires ex
   assert.equal(await b.head('linked/a/old'),false)
   assert.equal((await (await api('api/me','a')).json()).alerts.length,1)
  }finally{global.fetch=transport;Date.now=clock}
+})
+test('homepage defers all six PDF assets and serves intact cacheable files',async()=>{
+ const {api}=fixture(),html=await (await api('')).text()
+ const files=[...html.matchAll(/data-src="\.\/([\w-]+\.txt)" data-integrity="sha256-([^"]+)"/g)]
+ assert.equal(files.length,6)
+ assert.ok(Buffer.byteLength(html)<1000000)
+ const {createHash}=await import('node:crypto')
+ for(const [,path,checksum] of files){
+  const res=await api(path)
+  assert.equal(res.status,200)
+  assert.match(res.headers.get('content-type'),/^text\/plain/)
+  assert.match(res.headers.get('cache-control'),/immutable/)
+  assert.equal(createHash('sha256').update(await res.text()).digest('base64'),checksum)
+ }
+})
+test('short interest names match title and topic tokens, excluding fragments',async()=>{
+ const {runInNewContext}=await import('node:vm'),{readFileSync}=await import('node:fs')
+ const matches=runInNewContext(readFileSync('directory.js','utf8')+'\nmatchTopic')
+ const row=['Training','Research Centre',0,'',null,'','Business, Sustainability']
+ assert.equal(matches(row,'AI'),false)
+ row[0]='AI for schools'
+ assert.equal(matches(row,'AI'),true)
+ row[0]='Technology'
+ row[6]='Design, UX, AI'
+ assert.equal(matches(row,'UX'),true)
+ assert.equal(matches(row,'machine learning'),true)
 })

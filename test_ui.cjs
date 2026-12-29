@@ -19,7 +19,8 @@ for(const cloud of [false]){
  if(!cloud){
  const fixture=fs.readFileSync('fixture.js','utf8')
  if(u.pathname==='/feed.js')return route.fulfill({body:fixture,contentType:'text/javascript'})
- if(u.pathname==='/')return route.fulfill({body:fs.readFileSync('index.html','utf8').replace(/\/\*feed-start\*\/[\s\S]*?\/\*feed-end\*\//,()=>fixture.trim().slice(19,-2)),contentType:'text/html'})
+ if(/^\/[a-zA-Z]+-[0-9a-f]{16}\.txt$/.test(u.pathname))return route.fulfill({path:'public'+u.pathname,contentType:'text/plain'})
+   if(u.pathname==='/')return route.fulfill({body:fs.readFileSync('public/index.html','utf8').replace(/\/\*feed-start\*\/[\s\S]*?\/\*feed-end\*\//,()=>fixture.trim().slice(19,-2)),contentType:'text/html'})
  if(!['/','/feed.js','/studio.js'].includes(u.pathname))return route.fulfill({status:404})
  return route.fulfill({path:path.join(__dirname,u.pathname==='/'?'index.html':u.pathname==='/studio.js'?'public/studio.js':'feed.js'),contentType:u.pathname==='/'?'text/html':'text/javascript'})
  }

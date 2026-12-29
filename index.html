@@ -367,7 +367,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div id=interestBox hidden><form class=row id=search></form><small>Separate interests with commas. Any matching topic counts. Remove a topic with ×.</small></div>
 </div>
 <div id=cards></div><button hidden id=more onclick="limit+=24;render()"></button>
-<footer class="row between wrap"><span>Launchpad</span><button onclick="updates()">View updates</button><button onclick="alertInbox()">Alerts</button><button onclick="profile()">Student profile</button><button type="button" onclick="window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})">Back to top ↑</button></footer>
+<footer class="row between wrap"><span>Launchpad</span><button onclick="updates()">View updates</button><button onclick="alertInbox()">Alerts</button><button onclick="profile()">Student profile</button><button type="button" onclick="$('.logo').focus({preventScroll:true});window.scrollTo({top:0,behavior:reduceMotion.matches?'instant':'smooth'})">Back to top ↑</button></footer>
 </main><style>.writing,.cloudBox{margin:16px 0;padding:16px;border-radius:16px;background:#e3f2eb;color:#173c30;font-size:16px;overflow-wrap:anywhere}.writing button,.cloudBox button{margin:4px 6px 4px 0;font-size:14px}.writing summary{font-size:16px;cursor:pointer}.writing textarea{min-height:120px}.writing small,.cloudBox small{color:#365048}.writing p,.cloudBox p{color:#274337}.cloudBox a{text-decoration:underline}.writing [role=status],.cloudBox [role=status]{white-space:pre-wrap;line-height:1.45}#toolbar{max-width:100%}</style><div id=notice role=status></div><dialog aria-label="Launchpad workspace"></dialog>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;').replaceAll("'",'&#39;')
@@ -397,8 +397,15 @@ try{S=JSON.parse(localStorage.launchpadReal1)||S}catch{}
 function persist(){try{localStorage.launchpadReal1=JSON.stringify(S);queueMicrotask(()=>sendPrefs())}catch{const note=$('#notice');note.textContent='Storage full. Export your notes before closing.'}}
 persist()
 const dayOnly=i=>data[i][5].length===10
-const deadline=i=>new Date(data[i][5]+(dayOnly(i)?(data[i][10].includes('www.grc.org')?'T23:59:59-04:00':'T23:59:59'):''))
-const date=i=>new Date(data[i][5].slice(0,10)+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})+(dayOnly(i)?'':' · '+data[i][5].slice(11,16)+' '+({'-12:00':'AoE','+05:30':'IST','+01:00':'CET','+02:00':'CEST','+00:00':'UTC'}[data[i][5].slice(-6)]||'UTC'+data[i][5].slice(-6)))
+const deadline=i=>new Date(data[i][5]+(dayOnly(i)?'T23:59:59Z':''))
+const reminderTime=(i,lead)=>(dayOnly(i)?Date.parse(data[i][5]+'T00:00:00Z'):+deadline(i))-lead*864e5
+function date(i){
+ const iso=data[i][5],day=new Date(iso.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+ if(dayOnly(i))return day
+ const offset=iso.endsWith('Z')?'+00:00':iso.slice(-6)
+ const zone={'-12:00':'AoE','+05:30':'IST','+01:00':'CET','+02:00':'CEST','+00:00':'UTC'}[offset]||'UTC'+offset
+ return day+' · '+iso.slice(11,16)+' '+zone
+}
 const fee=i=>data[i][4]===null?'Fee not listed':data[i][4]?(data[i][10].includes('unstop.com/')?'₹'+data[i][4]:'US$'+data[i][4].toLocaleString('en-US')+' off-site'):data[i][10].includes('unstop.com/')?(data[i][2]?'Free registration':'Free to apply'):'Free'
 function left(i){let h=Math.ceil((deadline(i)-Date.now())/3600000);return h<=0?'Deadline passed':feed.entries[i].paper?'Paper deadline · first step':dayOnly(i)?(data[i][2]!==2||data[i][10].includes('www.grc.org')?'Apply by · time unspecified':'Talk proposal by'):h<=48?h+'h left':Math.floor(h/24)+' days left'}
 // The remote portal is isolated from the profile. Only checked fields cross the bridge.
@@ -431,15 +438,35 @@ function links(i){
  return '<div class="row between wrap">'+bookmark(i)+(deadline(i)>Date.now()?link(apply,label,'class=primary '):'')+link(source,'View source')+'</div>'
 }
 const item=i=>S.items[i]||{},active=i=>!!item(i).checks
+$('#search').innerHTML='<input aria-label="Add interests" placeholder="Try AI, design, physics"><button class=primary>Find matches '+icon('arrow')+'</button>'
 function interests(){
-$('#search').innerHTML=S.tags.map((t,i)=>'<button type=button class=soft onclick="removeTag('+i+')">'+esc(t)+' ×</button>').join('')+'<input aria-label="Add interests" placeholder="Try AI, design, physics"><button class=primary>Find matches '+icon('arrow')+'</button>'}
+ // Keep the input, focus and selection intact during storage and cloud updates.
+ const form=$('#search')
+ form.querySelectorAll('.soft').forEach(button=>button.remove())
+ form.insertAdjacentHTML('afterbegin',S.tags.map((t,i)=>'<button type=button class=soft onclick="removeTag('+i+')">'+esc(t)+' ×</button>').join(''))
+}
 function removeTag(i){S.tags.splice(i,1);interests();render()}
-$('#search').onsubmit=e=>{e.preventDefault();for(let v of $('form input').value.split(',').map(x=>x.trim()).filter(Boolean))if(v.length<=160&&S.tags.length<100&&!S.tags.some(t=>t.toLowerCase()==v.toLowerCase()))S.tags.push(v);page=0;interests();resetFilters()}
+$('#search').onsubmit=e=>{
+ e.preventDefault()
+ const input=$('#search input')
+ for(const v of input.value.split(',').map(x=>x.trim()).filter(Boolean))if(v.length<=160&&S.tags.length<100&&!S.tags.some(t=>t.toLowerCase()===v.toLowerCase()))S.tags.push(v)
+ input.value='';page=0;interests();resetFilters()
+}
 function resetFilters(){limit=24;freeOnly=false;$('#query').value='';contactsOnly=false;type=-1;region=loc=order='';render()}
 function chooseType(v){limit=24;type=v;render()}
 function navigate(i){page=i;resetFilters();scrollTo(0,0)}
-function match(i,t){let a=data[i],q=t.toLowerCase(),aliases={ai:'artificial intelligence machine learning',technology:'tech coding programming software engineering computer science',design:'ux ui graphic product',business:'entrepreneurship commerce',web:'frontend javascript',health:'medicine medical',climate:'sustainability environment'}
-return a[6].toLowerCase().split(',').some(k=>k===q||(q.length>2&&k.includes(q))||(aliases[k]||'').split(' ').includes(q)||aliases[k]?.includes(q)&&q.length>2)||q.length>2&&(a[0]+' '+a[1]).toLowerCase().includes(q)}
+function matchesTerm(text,q){
+ return /^[\p{L}\p{N}]{1,2}$/u.test(q)?contains(words(text),q):text.toLowerCase().includes(q)
+}
+const topicAliases={ai:'artificial intelligence machine learning',technology:'tech coding programming software engineering computer science',design:'ux ui graphic product',business:'entrepreneurship commerce',web:'frontend javascript',health:'medicine medical',climate:'sustainability environment'}
+function match(i,t){
+ const a=data[i],q=t.toLowerCase().trim()
+ if(!q)return false
+ return matchesTerm(a[0]+' '+a[1],q)||matchesTerm(a[6],q)||a[6].toLowerCase().split(',').some(tag=>{
+  const k=tag.trim()
+  return Object.hasOwn(topicAliases,k)&&matchesTerm(topicAliases[k],q)
+ })
+}
 function mark(i){let j=i%6;return '<div class=mark style="background:'+['#201d31','#c9f8da','#ffdfc2','#d9deff','#ffdaeb','#fff0ae'][j]+'"><svg viewBox="0 0 40 40">'+['<path fill="#bca6ff" d="M6 33V19Q6 6 19 6H34Q34 17 22 17H17V22H29Q29 33 17 33Z"/>','<path fill="#087855" d="m2 14 18-10 18 10-18 10zm0 7 5-3 13 8 13-8 5 3-18 11zm0 7 5-3 13 9 13-9 5 3-18 11z"/>','<g stroke="#ef6529" stroke-width="4" fill="none"><ellipse cx="20" cy="20" rx="17" ry="8" transform="rotate(-40 20 20)"/><circle cx="20" cy="20" r="12"/></g>','<path fill="#4242dc" d="M2 6h10l8 17 8-17h10L20 37Z"/>','<path stroke="#bd2162" stroke-width="8" d="M20 2v36M2 20h36M7 7l26 26M7 33 33 7"/>','<path stroke="#242035" stroke-width="6" d="M12 4v32M28 4v32M4 12h32M4 28h32"/>'][j]+'</svg></div>'}
 const fmt=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const statusText=i=>((feed.entries[i].error||feed.entries[i].lastCheckFailed)?'Refresh failed · last checked ':'Checked ')+fmt(feed.entries[i].checked)
@@ -617,15 +644,14 @@ async function wordText(parts){
 }
 async function loadPDF(){
  const moduleURL=async id=>{
-  const bytes=Uint8Array.from(atob(document.getElementById(id).textContent),v=>v.charCodeAt(0))
-  return URL.createObjectURL(new Blob([await inflateResume(bytes,'gzip')],{type:'text/javascript'}))
+  return URL.createObjectURL(new Blob([await docBytes(id)],{type:'text/javascript'}))
  }
  const lib=await import(await moduleURL('pdfModule'))
  lib.GlobalWorkerOptions.workerSrc=await moduleURL('pdfWorker')
  return lib
 }
 async function pdfText(bytes){
- const lib=await(pdfReader??=loadPDF())
+ const lib=await(pdfReader??=loadPDF().catch(e=>{pdfReader=null;throw e}))
  const task=lib.getDocument({data:bytes,isEvalSupported:false,useWorkerFetch:false,disableFontFace:true,useSystemFonts:false,isOffscreenCanvasSupported:false})
  try{
   const pdf=await task.promise,lines=[]
@@ -737,7 +763,7 @@ function reviewFields(){return Object.fromEntries(Array.from(dlg.querySelectorAl
 function commitResume(){
  const next=reviewFields()
  previousProfile={p:S.p,tags:[...S.tags],enabled:S.rankProfile}
- S.p=next
+ S.p={...S.p,...next}
  S.rankProfile=true
  if($('#addTopics').checked)for(const {tag} of signals(next))if(!S.tags.some(t=>t.toLowerCase()===tag.toLowerCase()))S.tags.push(tag)
  dlg.close();interests();navigate(0)
@@ -925,7 +951,7 @@ function interestPanel(){
  if(!box.hidden)$('#search input').focus()
 }
 function clearAll(){
- if(!page){S.tags=[];interests()}
+ if(!page){S.tags=[];$('#search input').value='';interests()}
  resetFilters()
 }
 function bookmark(i){
@@ -1101,15 +1127,21 @@ function render(){
  syncStatus();persist()
  $('nav').innerHTML=pages.map((p,i)=>'<button '+(page===i?'class=on aria-current=page':'')+' onclick="navigate('+i+')">'+p+'</button>').join('')
  const hits=S.rankProfile?signals(S.p):[],fits=data.map((_,i)=>S.rankProfile?fitFor(i,hits):{score:0,why:''})
- let score=i=>S.tags.filter(t=>match(i,t)).length
+ const scores=[]
+ const score=i=>scores[i]??=S.tags.filter(t=>match(i,t)).length
  let ids=data.map((_,i)=>i).filter(i=>(!contactsOnly||contactFor(i))&&(!freeOnly||data[i][4]===0)&&(page===0?deadline(i)>now&&!feed.entries[i].error&&(!S.tags.length||score(i)):page===1?item(i).saved:active(i))&&(type<0||data[i][2]===type))
- if(q)ids=ids.filter(i=>q.split(/\s+/).every(t=>[data[i][0],data[i][1],data[i][3],data[i][6],area(i),types[data[i][2]],feed.entries[i].mode].join(' ').toLowerCase().includes(t)))
+ if(q){
+  const terms=q.split(/\s+/)
+  ids=ids.filter(i=>{
+   const text=[data[i][0],data[i][1],data[i][3],data[i][6],area(i),types[data[i][2]],feed.entries[i].mode].join(' ')
+   return terms.every(t=>matchesTerm(text,t))
+  })
+ }
  const counts={}
  for(const i of ids)counts[area(i)]=(counts[area(i)]||0)+1
  const allCount=ids.length
  ids=ids.filter(i=>!region||area(i)===region)
- const options=[...new Set(ids.flatMap(cities))].sort()
- if(!options.includes(loc))loc=''
+ const options=[...new Set(ids.flatMap(cities).concat(loc?[loc]:[]))].sort()
  ids=ids.filter(i=>!loc||cities(i).includes(loc))
  const ranks=new Map(),buckets={}
  for(const i of ids){let key=area(i)+'-'+data[i][2];ranks.set(i,buckets[key]||0);buckets[key]=(buckets[key]||0)+1}
@@ -1122,12 +1154,27 @@ function render(){
  $('#cards').innerHTML=ids.slice(0,limit).map((i,index)=>{
  const [title,org,k,place]=data[i],r=item(i),n=r.checks?.filter(Boolean).length,dt=date(i).split(' · '),soon=deadline(i)-now<4*864e5
  const timing=deadline(i)<=now?'Closed':feed.entries[i].error||feed.entries[i].lastCheckFailed?'Check source':feed.entries[i].paper?'Abstract or paper':/Speaker call/.test(org)?'Speaker proposal':dayOnly(i)?'Time unspecified':dt[1]
- return `<article class="entry" onclick="show(${i})"><span class=idx>${String(index+1).padStart(2,'0')}</span><div class=introtext><button class=entrytitle>${esc(title)}</button><p>${esc(org)}<span class=compactKind> · ${types[k]}</span></p>${fits[i].why?'<div class=whyMatch>'+esc(fits[i].why)+'</div>':''}${active(i)?'<div class=metaSmall>'+(n===6?'Submitted':n+' of 6 steps complete')+'</div><div class=progress><div style="width:'+n/6*100+'%"></div></div>':''}${r.lead?'<div class=metaSmall>Reminder · '+reminder(i)+'</div>':''}${contactFor(i)?'<button class=emailLink onclick="event.stopPropagation();outreach('+i+')">Email program contact</button>':''}${r.saved||active(i)?'<button class=emailLink onclick="event.stopPropagation();show('+i+',3)">Resume &amp; cover letter</button>':''}</div><div class=category><span class=kind>${types[k]}</span></div><div class=location>${esc(place)}<div class=metaSmall>${esc(fee(i))}</div></div><div class="timing ${soon?'soon':''}"><div class=due>${esc(dt[0])}</div><div class=metaSmall>${esc(timing)}</div></div>${entryActions(i)}</article>`
+ return `<article class="entry" onclick="openListing(${i})"><span class=idx>${String(index+1).padStart(2,'0')}</span><div class=introtext><button class=entrytitle id="listing-${i}">${esc(title)}</button><p>${esc(org)}<span class=compactKind> · ${types[k]}</span></p>${fits[i].why?'<div class=whyMatch>'+esc(fits[i].why)+'</div>':''}${active(i)?'<div class=metaSmall>'+(n===6?'Submitted':n+' of 6 steps complete')+'</div><div class=progress><div style="width:'+n/6*100+'%"></div></div>':''}${r.lead?'<div class=metaSmall>Reminder · '+reminder(i)+'</div>':''}${contactFor(i)?'<button class=emailLink onclick="event.stopPropagation();outreach('+i+')">Email program contact</button>':''}${r.saved||active(i)?'<button class=emailLink onclick="event.stopPropagation();show('+i+',3)">Resume &amp; cover letter</button>':''}</div><div class=category><span class=kind>${types[k]}</span></div><div class=location>${esc(place)}<div class=metaSmall>${esc(fee(i))}</div></div><div class="timing ${soon?'soon':''}"><div class=due>${esc(dt[0])}</div><div class=metaSmall>${esc(timing)}</div></div>${entryActions(i)}</article>`
  }).join('')||'<div class=empty>'+emptyArt()+'<h3>'+(page&&!q&&$('#clear').hidden?['','Nothing saved yet','No applications yet'][page]:'No results here')+'</h3><p>'+(page?'Save a listing or start an application from its details.':'Try another location or a broader topic.')+'</p><button onclick="clearAll();navigate(0)">Browse opportunities</button></div>'
  $('#more').hidden=ids.length<=limit
  $('#more').textContent='Show '+Math.min(24,ids.length-limit)+' more listings'
 }
-const dlg=$('dialog'),record=i=>S.items[i]??={},reminder=i=>{let d=dayOnly(i)?new Date(data[i][5]+'T00:00:00'):deadline(i);d.setTime(+d-item(i).lead*864e5);return (d<Date.now()?'Due · ':'')+d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+(dayOnly(i)?'': ' · '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' local')}
+const dlg=$('dialog'),record=i=>S.items[i]??={}
+function reminder(i){
+ const now=Date.now(),d=new Date(reminderTime(i,item(i).lead))
+ if(deadline(i)<=now)return 'Deadline passed'
+ const day=d.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:dayOnly(i)?'UTC':undefined})
+ return (d<=now?'Due · ':'')+day+' · '+(dayOnly(i)?'00:00 UTC':d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' local')
+}
+function setReminder(i,lead){
+ // A dialog can stay open past the moment an option becomes unavailable.
+ if(!lead||reminderTime(i,lead)>Date.now()){
+  record(i).lead=lead
+  if(lead)record(i).saved=true
+  render()
+ }
+ show(i,0)
+}
 // Application documents use reviewed profile text and the selected listing only.
 const tidy=s=>String(s||'').replace(/\s+/g,' ').trim()
 const finishLine=s=>tidy(s).replace(/([^.!?])$/,'$1.')
@@ -1179,11 +1226,17 @@ function applicationPlan(a){
  ])if(re.test(t))return plan
  return 'At '+a.org+', I would like to explore a question in '+a.tags.split(',')[0].toLowerCase()+' with a supervisor. I would agree on a measurable first milestone, keep a record of the methods I tried and share a reproducible account of the results.'
 }
+function resumeContact(p){
+ const contact=tidy(p.contact),phone=tidy(p.phone)
+ const digits=phone.replace(/\D/g,'')
+ if(!phone||contact.includes(phone)||digits&&contact.replace(/[ ().+-]/g,'').includes(digits))return contact
+ return [contact,phone].filter(Boolean).join(' · ')
+}
 function composePair(i,a){
  const p=S.p,header=[tidy(p.name),tidy(p.contact)].filter(Boolean).join('\n')
  const main=a.projects[0]?.v,skills=a.skills.map(x=>x.v)
  const target=a.title+(a.title.includes(a.org)||a.org.startsWith('Speaker call')?'':' · '+a.org)
- const resume=[header,'Application for '+target]
+ const resume=[[tidy(p.name),resumeContact(p)].filter(Boolean).join('\n'),'Application for '+target]
  let highlight=''
  const highlighted=a.skills.filter(x=>x.n>0&&main&&contains(words(main),x.v)).slice(0,3).map(x=>x.v)
  const mainPoints=(main||'').split('\n').slice(1)
@@ -1269,7 +1322,16 @@ function documentsPanel(i,k){
 }
 let exportLibraries
 async function docBytes(id){
- return inflateResume(Uint8Array.from(atob(document.getElementById(id).textContent),c=>c.charCodeAt(0)),'gzip')
+ const node=document.getElementById(id)
+ let blob=node.textContent.trim()
+ if(!blob&&node.dataset.src){
+  try{
+   const r=await fetch(node.dataset.src,{mode:'same-origin',integrity:node.dataset.integrity})
+   if(!r.ok)throw new Error()
+   blob=await r.text()
+  }catch{throw new Error('Could not load the PDF tools. Check your connection and retry.')}
+ }
+ return inflateResume(Uint8Array.from(atob(blob),c=>c.charCodeAt(0)),'gzip')
 }
 async function docLibraries(){
  const [code,kit,regular,bold]=await Promise.all(['pdfWriter','fontKit','latoRegular','latoBold'].map(docBytes))
@@ -1281,7 +1343,7 @@ async function docLibraries(){
  return {lib,regular,bold}
 }
 async function buildDoc(text,k,title){
- const {lib,regular,bold}=await(exportLibraries??=docLibraries())
+ const {lib,regular,bold}=await(exportLibraries??=docLibraries().catch(e=>{exportLibraries=null;throw e}))
  const pdf=await lib.PDFDocument.create()
  pdf.registerFontkit(window.fontkit)
  const opts={subset:true,features:{liga:false,clig:false}}
@@ -1429,23 +1491,51 @@ function celebrate(box){
  setTimeout(()=>burst.remove(),1380)
 }
 
+function syncChecklist(){
+ // Update just the controls so a second tab can't interrupt typing in this dialog.
+ const status=dlg.querySelector('[data-check-status]')
+ if(!dlg.open||!status)return
+ const {checks,notes}=item(currentId)
+ if(!Array.isArray(checks)){dlg.close();dlg.replaceChildren();return}
+ const closed=deadline(currentId)<=Date.now()
+ const boxes=dlg.querySelectorAll('input[data-step]')
+ boxes.forEach((box,j)=>box.checked=checks[j])
+ boxes[5].disabled=!checks[5]&&(closed||!checks.slice(0,5).every(Boolean))
+ status.textContent=(checks[5]?'Recorded as submitted. ':closed?'Deadline passed. ':'Complete the first five steps to mark submitted. ')+'Launchpad only tracks progress. Keep the receipt from the organizer.'
+ const area=dlg.querySelector('textarea:not([readonly])')
+ if(area&&area!==document.activeElement&&area.value!==(notes||''))area.value=notes||''
+}
 function check(j,v){
- const c=item(currentId).checks,complete=c.every(Boolean),scroll=dlg.scrollTop
+ const c=item(currentId).checks
+ if(!Array.isArray(c)||(j===5&&v&&(!c.slice(0,5).every(Boolean)||deadline(currentId)<=Date.now())))return syncChecklist()
+ const complete=c.every(Boolean),scroll=dlg.scrollTop
  c[j]=v
  if(!v)c[5]=false
  render();show(currentId,1)
  dlg.scrollTop=scroll
- const box=dlg.querySelectorAll('input[type=checkbox]')[j]
+ const box=dlg.querySelectorAll('input[data-step]')[j]
  box?.focus({preventScroll:true})
- if(!complete&&v&&j===5&&c.length===6&&c.every(Boolean))celebrate(box)
+ if(!complete&&v&&c.length===6&&c.every(Boolean))celebrate(box)
+}
+function openListing(i){
+ show(i)
+ // Starting an application replaces the original button before the dialog closes.
+ dlg.addEventListener('close',()=>{
+  if(!dlg.open&&(document.activeElement===document.body||dlg.contains(document.activeElement)))$('#listing-'+i)?.focus({preventScroll:true})
+ },{once:true})
 }
 function show(i,t=active(i)?1:0){
-currentId=i;tab=t;let r=record(i),[title,org,k,place,cost,,tags,goal,req]=data[i],closed=deadline(i)<Date.now()
+if(t===1&&!active(i))t=0
+currentId=i;tab=t;let r=record(i),[title,org,k,place,cost,,tags,goal,req]=data[i]
 dlg.innerHTML=`<div class="row between"><span class="kind k${k}">${types[k]}</span>${closeBtn}</div><h2>${esc(title)}</h2><p>${esc(org)} · ${esc(place)} · ${esc(fee(i))} · ${esc(date(i))}</p>${t<3?links(i)+formButton(i):''}${t<3&&contactFor(i)?'<div class=panel><b>'+esc(contactFor(i).name)+'</b><p>'+esc(contactFor(i).scope)+'</p><div class="row wrap"><span>'+esc(contactFor(i).email)+'</span><button class=soft onclick="outreach(currentId)">Write email</button></div></div>':''}<small>${statusText(i)} · Confirm details at the source.</small>${t<3?historyOf(i):''}<small></small><div class=tabs>${['Details','Checklist','Essay','Resume','Cover letter'].map((x,j)=>'<button class="'+(t===j?'on':'')+'" onclick="'+(j&&j<3&&!active(i)?'start();':'')+'show(currentId,'+j+')">'+x+'</button>').join('')}</div>`+
-(t===0?`<h3>${esc(goal)}.</h3><p>${esc(req)} ${dayOnly(i)&&data[i][10].includes('www.grc.org')?'Requires a science or engineering bachelor’s degree or equivalent. Places may fill early. No cutoff time published. Calendar uses an all-day event.':''}</p><p>Topics · ${esc(tags)}</p><div class=panel><b>Deadline reminder</b><p>Choose a lead time and export an alarm, or sync reminders in Cloud & alerts. Synced deadlines are checked hourly.</p><p class=helperStatus>${esc(bridgeState)}</p><div class="row wrap"><select aria-label="Reminder" onchange="record(currentId).lead=+this.value;if(+this.value)record(currentId).saved=true;render();show(currentId,0)"><option value=0>Off</option>${[1,3,7,14].map(n=>'<option value='+n+(r.lead===n?' selected':'')+' '+(deadline(i)-n*864e5<Date.now()?'disabled':'')+'>'+n+(n===1?' day':' days')+' before</option>').join('')}</select>${r.lead?'<button onclick="calendar()">Export .ics</button>':''}</div>${r.lead?reminder(i):''}</div><button class=primary onclick="start()">${active(i)?'Open checklist':'Start application'} ${icon('arrow')}</button><small>Open the checklist to track progress. Drafts stay in this browser.</small>`:
-t>=3?documentsPanel(i,t-3):t===1?`<button class=soft onclick="show(currentId,3)">Review resume &amp; cover letter</button><p>${esc(req)} · ${esc(fee(i))}</p>${steps.map((x,j)=>'<label><input type=checkbox '+(r.checks[j]?'checked ':'')+(j===5&&!r.checks[5]&&(!r.checks.slice(0,5).every(Boolean)||closed)?'disabled ':'')+'onchange="check('+j+',this.checked)">'+x+'</label>').join('')}<div class=panel>${r.checks[5]?'Recorded as submitted. ':closed?'Deadline passed. ':'Complete the first five steps to mark submitted. '}Launchpad only tracks progress. Keep the receipt from the organizer.</div>${fields('record(currentId)',[['notes','Application notes','Links, questions or confirmation number',true]])}<button onclick="download('application', [title,org,date(currentId),r.notes,r.essay,pairText(currentId,0),pairText(currentId,1)].filter(Boolean).join('\\n\\n'))">Export application notes & drafts</button>`:
+(t===0?`<h3>${esc(goal)}.</h3><p>${esc(req)} ${dayOnly(i)&&data[i][10].includes('www.grc.org')?'Requires a science or engineering bachelor’s degree or equivalent. Places may fill early. No cutoff time published. Calendar uses an all-day event.':''}</p><p>Topics · ${esc(tags)}</p><div class=panel><b>Deadline reminder</b><p>Choose a lead time and export an alarm, or sync reminders in Cloud & alerts. Synced deadlines are checked hourly.${dayOnly(i)?' No cutoff time is listed. Reminders use 00:00 UTC on the selected day. Launchpad marks this listing closed at the end of the deadline day in UTC.':''}</p><p class=helperStatus>${esc(bridgeState)}</p><div class="row wrap"><select aria-label="Reminder" onchange="setReminder(currentId,+this.value)"><option value=0>Off</option>${[1,3,7,14].map(n=>'<option value='+n+(r.lead===n?' selected':'')+' '+(reminderTime(i,n)<=Date.now()?'disabled':'')+'>'+n+(n===1?' day':' days')+' before</option>').join('')}</select>${r.lead&&reminderTime(i,r.lead)>Date.now()?'<button onclick="calendar()">Export .ics</button>':''}</div>${r.lead?reminder(i):''}</div><button class=primary onclick="start()">${active(i)?'Open checklist':'Start application'} ${icon('arrow')}</button><small>Open the checklist to track progress. Drafts stay in this browser.</small>`:
+t>=3?documentsPanel(i,t-3):t===1?`<button class=soft onclick="show(currentId,3)">Review resume &amp; cover letter</button><p>${esc(req)} · ${esc(fee(i))}</p>${steps.map((x,j)=>'<label><input type=checkbox data-step onchange="check('+j+',this.checked)">'+x+'</label>').join('')}<div class=panel data-check-status></div>${fields('record(currentId)',[['notes','Application notes','Links, questions or confirmation number',true]])}<button onclick="download('application', [title,org,date(currentId),r.notes,r.essay,pairText(currentId,0),pairText(currentId,1)].filter(Boolean).join('\\n\\n'))">Export application notes & drafts</button>`:
 `<p>${t===2?'Optional practice prompt — Why '+esc(org)+'? Describe a project that prepared you to '+esc((goal[0]||'').toLowerCase()+goal.slice(1))+'. Aim for 150–250 words.':'Prioritize evidence relevant to '+esc(tags)+'. Only include skills you have used.'}</p><details ${r[t===2?'essay':'resume']?'':'open'}><summary>Shared student profile · edit</summary>${personal()}</details>${t===2?fields('record(currentId)',[['why','Why does this matter to you?','I became interested when …'],['give','What would you contribute?','I would bring …']]):''}<button class=soft onclick="draft()">Create ${t===2?'essay':'resume'} draft</button><div class=writing></div><label>Editable draft · autosaved locally<textarea style="height:220px" id=editor oninput="updateDraft()">${esc(r[t===2?'essay':'resume'])}</textarea></label><div class="row between"><small id=count></small><button class=primary onclick="download(tab===2?'essay':'resume',$('#editor').value)">Export .txt</button></div><small>Replace bracketed prompts and check every claim before use.</small>`)
-if(!dlg.open)dlg.showModal();dlg.scrollTop=0;if(t===2)updateDraft()
+if(!dlg.open)dlg.showModal()
+else dlg.querySelector('.tabs .on')?.focus({preventScroll:true})
+dlg.scrollTop=0
+if(t===1)syncChecklist()
+if(t===2)updateDraft()
 }
 function updateDraft(){let v=$('#editor').value;record(currentId)[tab===2?'essay':'resume']=v;$('#count').textContent=(v.match(/\S+/g)||[]).length+' words';persist()}
 function draft(){
@@ -1457,7 +1547,7 @@ My work on ${p.project||'[project]'} illustrates how I approach problems. ${sent
 
 At ${org}, I want to ${task}. ${sentence(r.give||'[Describe a concrete contribution using '+skills+']')} [Close with a specific goal and how you will share what you learn.]`:
 `${p.name||'[Full name]'}
-${p.contact||'[Email and portfolio]'}
+${resumeContact(p)||'[Email and portfolio]'}
 
 ${title.toUpperCase()} • ${org}
 Focus — ${goal}
@@ -1476,7 +1566,41 @@ ${p.project||'[Project · Role · Dates]'}
 ${experiences(S.p).filter(x=>x!==bestExperience(currentId,contactFor(currentId))).join('\n\n')||'[Add a link to your work.]'}`
 updateDraft();e.focus()}
 function download(name,v,mime='text/plain;charset=utf-8'){if(!v.trim())return alert('Add some text first.');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([v],{type:mime}));a.download=data[currentId][0].replaceAll(' ','-')+'-'+name+(name==='deadline'?'.ics':'.txt');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-function calendar(){let stamp=d=>d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z',d=deadline(currentId);download('deadline',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Student//EN','BEGIN:VEVENT','UID:'+(Number.isSafeInteger(S.base)?S.base:0)+'-'+currentId+'@launchpad.invalid','SEQUENCE:'+Math.floor(Date.parse(feed.entries[currentId].checked)/1000),'DTSTAMP:'+stamp(new Date()),...(dayOnly(currentId)?['DTSTART;VALUE=DATE:'+data[currentId][5].replaceAll('-','')]:['DTSTART:'+stamp(d),'DTEND:'+stamp(new Date(+d+900000))]),'SUMMARY:Deadline - '+data[currentId][0].replace(/[;,]/g,' '),'URL:'+data[currentId][9].replace(/.{60}(?=.)/g,'$&\r\n '),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Review application','TRIGGER:-P'+Number(item(currentId).lead)+'D','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n'),'text/calendar;charset=utf-8')}
+// iCalendar folds physical lines at 75 UTF-8 octets, including the continuation space.
+function calendarLines(lines){
+ const utf8=new TextEncoder()
+ return lines.map(line=>{
+  let out='',size=0
+  for(const ch of line){
+   const n=ch.length===1&&ch.charCodeAt(0)<128?1:utf8.encode(ch).length
+   if(size+n>75){out+='\r\n ';size=1}
+   out+=ch;size+=n
+  }
+  return out
+ }).join('\r\n')+'\r\n'
+}
+const calendarText=t=>String(t).replace(/([\\,;])/g,'\\$1').replace(/\r\n?|\n/g,'\\n')
+const calendarStamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
+function calendar(){
+ const i=currentId,r=data[i],lead=item(i).lead,d=deadline(i),now=Date.now()
+ if(!lead||d<=now)return
+ // Keep repeated imports of this UID ordered, including edits in the same second.
+ let last=calendar.sequence||0
+ try{last=Math.max(last,Number(localStorage.getItem('lp-calendar-sequence'))||0)}catch{}
+ const seq=calendar.sequence=Math.max(Math.floor(now/1000),last+1)
+ try{localStorage.setItem('lp-calendar-sequence',String(seq))}catch{}
+ const title=feed.entries[i]?.row?.[0]??r[0]
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Student//EN','BEGIN:VEVENT',
+  'UID:'+(Number.isSafeInteger(S.base)?S.base:0)+'-'+i+'@launchpad.invalid',
+  'SEQUENCE:'+seq,'DTSTAMP:'+calendarStamp(now),
+  ...(dayOnly(i)?['DTSTART;VALUE=DATE:'+r[5].replaceAll('-','')]:['DTSTART:'+calendarStamp(d),'DTEND:'+calendarStamp(+d+900000)]),
+  'SUMMARY:Deadline - '+calendarText(title)]
+ if(r[9]&&!/[\r\n]/.test(r[9]))lines.push('URL:'+r[9])
+ lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Review application',
+  dayOnly(i)?'TRIGGER;VALUE=DATE-TIME:'+calendarStamp(reminderTime(i,lead)):'TRIGGER:-P'+Number(lead)+'D',
+  'END:VALARM','END:VEVENT','END:VCALENDAR')
+ download('deadline',calendarLines(lines),'text/calendar;charset=utf-8')
+}
 let localKey='',lastPrefs='',bridgeState='Open Cloud & alerts to set up notifications.',alertList=[],isSending=false,again=false
 function preferences(){
  const saved={}
@@ -1498,9 +1622,10 @@ function alertInbox(){
 }
 window.addEventListener('storage',e=>{
  if(e.key==='launchpadReal1'&&e.newValue===null){window.syncWatch=undefined;S={p:{},items:{},tags:[],base:Date.now()};dlg.close();location.reload();return}
- if(e.key==='launchpadReal1'&&e.newValue){
+ // render() persists state. Ignore queued events superseded by a newer edit.
+ if(e.key==='launchpadReal1'&&e.newValue&&e.newValue===localStorage.launchpadReal1){
  const next=JSON.parse(e.newValue)
- if(next.base===S.base){S=next;interests();render();refreshAlertUI()}
+ if(next.base===S.base){S=next;interests();render();refreshAlertUI();syncChecklist()}
  }
 })
 let pendingFeed
@@ -1510,10 +1635,14 @@ window.receiveFeed=next=>{
  feed=next;data=listings(feed);render()
 }
 dlg.addEventListener('close',()=>{formReview=null;formGeneration++;if(pendingFeed){window.receiveFeed(pendingFeed);pendingFeed=null}})
+// The Pages build embeds its current feed. The hosted directory can change independently.
+let lastFeedCheck=location.hostname.endsWith('.github.io')?Date.now():0,checkingFeed=false
 function sync(){
+ if(checkingFeed||document.hidden||Date.now()-lastFeedCheck<60000)return
+ checkingFeed=true
  const script=document.createElement('script')
- script.src='./feed.js?v='+Date.now()
- script.onload=script.onerror=()=>script.remove()
+ script.src='./feed.js'
+ script.onload=script.onerror=()=>{checkingFeed=false;lastFeedCheck=Date.now();script.remove()}
  document.head.append(script)
 }
 draw();interests();render();sync();refreshAlertUI()

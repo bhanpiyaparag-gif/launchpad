@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {build} from 'esbuild'
 import {readFileSync as read,writeFileSync as write,mkdirSync,copyFileSync as cp,existsSync} from 'node:fs'
 const get=f=>read(f,'utf8')
@@ -5,7 +6,21 @@ for(let p of ['dist/server','dist/.openai','public'])mkdirSync(p,{recursive:true
 if(existsSync('.openai/hosting.json'))cp('.openai/hosting.json','dist/.openai/hosting.json')
 await build({entryPoints:['studio.tsx'],bundle:true,minify:true,outfile:'public/studio.js'})
 const assets={}
-for(let f of ['index.html','ai.js','push.js','feed.js','studio.js','transformers.min.js']){
+// Keep the source file usable offline. The published page only needs these
+// local PDF libraries and fonts when a student opens or creates a document.
+const expected=new Set(['pdfModule','pdfWorker','pdfWriter','fontKit','latoRegular','latoBold'])
+const html=get('index.html').replace(/<script type="application\/octet-stream" id="(\w+)">([A-Za-z0-9+/=]+)<\/script>/g,(tag,id,body)=>{
+ if(!expected.delete(id))return tag
+ const digest=createHash('sha256').update(body).digest()
+ const file=id+'-'+digest.toString('hex').slice(0,16)+'.txt'
+ assets['/'+file]=body
+ write('public/'+file,body)
+ return '<script type="application/octet-stream" id="'+id+'" data-src="./'+file+'" data-integrity="sha256-'+digest.toString('base64')+'"></script>'
+})
+if(expected.size)throw new Error('Missing embedded document assets: '+Array.from(expected).join(', '))
+assets['/index.html']=html
+write('public/index.html',html)
+for(let f of ['ai.js','push.js','feed.js','studio.js','transformers.min.js']){
  if(f!=='studio.js')cp(f==='transformers.min.js'?'node_modules/@huggingface/transformers/dist/'+f:f,'public/'+f)
  if(f!=='feed.js')assets['/'+f]=get('public/'+f)
 }

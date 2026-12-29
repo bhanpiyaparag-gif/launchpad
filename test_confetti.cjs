@@ -1,11 +1,12 @@
 // Regression tests for the six-step reward. Uses local fixtures and blocks external requests.
 const assert=require('node:assert/strict'),fs=require('node:fs')
 const {chromium}=require('playwright-core')
-async function verify(browser,width,height,motion){
- const p=await browser.newPage({viewport:{width,height},reducedMotion:motion})
+async function verify(browser,width,height,motion,htmlPath='public/index.html'){
+ const context=await browser.newContext({viewport:{width,height},reducedMotion:motion,serviceWorkers:'block'})
+ const p=await context.newPage()
  const errors=[]
  p.on('pageerror',e=>errors.push(e.message))
- await p.route('**/*',async route=>{
+ await context.route('**/*',async route=>{
   const u=new URL(route.request().url())
   if(u.protocol==='blob:'||u.protocol==='data:')return route.continue()
   if(u.hostname!=='launchpad.invalid')return route.abort()
@@ -13,7 +14,7 @@ async function verify(browser,width,height,motion){
   if(u.pathname==='/studio.js')return route.fulfill({path:'public/studio.js',contentType:'text/javascript'})
   if(u.pathname!=='/')return route.fulfill({status:404})
   const fixture=fs.readFileSync('fixture.js','utf8')
-  const html=fs.readFileSync('public/index.html','utf8').replace(/\/\*feed-start\*\/[\s\S]*?\/\*feed-end\*\//,()=>fixture.trim().slice(19,-2))
+  const html=fs.readFileSync(htmlPath,'utf8').replace(/\/\*feed-start\*\/[\s\S]*?\/\*feed-end\*\//,()=>fixture.trim().slice(19,-2))
   return route.fulfill({body:html,contentType:'text/html'})
  })
  await p.clock.setFixedTime(new Date('2026-12-26T09:00:00Z'))
@@ -23,7 +24,7 @@ async function verify(browser,width,height,motion){
  const inputs=p.locator('dialog input[type=checkbox]'),reward=p.locator('dialog .step-reward')
  assert.equal(await inputs.count(),6)
  assert(await inputs.last().isDisabled())
- for(let i=0;i<5;i++){await inputs.nth(i).check();assert.equal(await reward.count(),0)}
+ for(const i of [3,1,4,0,2]){await inputs.nth(i).check();assert.equal(await reward.count(),0)}
  await inputs.last().click()
  if(motion==='reduce'){
   assert.equal(await reward.count(),0)
@@ -42,11 +43,50 @@ async function verify(browser,width,height,motion){
  }
  await inputs.last().uncheck()
  assert.equal(await reward.count(),0)
+ if(motion==='reduce'){
+  const other=await context.newPage()
+  other.on('pageerror',e=>errors.push(e.message))
+  other.setDefaultTimeout(4500)
+  await other.clock.setFixedTime(new Date('2026-12-26T09:00:00Z'))
+  await other.goto('https://launchpad.invalid/')
+  await other.getByRole('button',{name:'Applications',exact:true}).click()
+  await other.locator('#cards .entrytitle').click()
+  const boxes=other.locator('dialog input[type=checkbox]'),notes=other.getByLabel('Application notes')
+  await notes.fill('Keep my notes')
+  await notes.evaluate(el=>el.setSelectionRange(2,5))
+  await p.waitForFunction(()=>document.querySelector('dialog textarea:not([readonly])')?.value==='Keep my notes')
+  await inputs.first().uncheck()
+  await other.locator('#cards').getByText('4 of 6 steps complete').waitFor({state:'attached'})
+  assert(!await boxes.first().isChecked())
+  assert(await boxes.last().isDisabled())
+  assert.deepEqual(await notes.evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd]),[true,2,5])
+  await inputs.first().check()
+  await other.locator('dialog input[type=checkbox]:enabled').nth(5).waitFor()
+  await inputs.last().check()
+  await other.getByText(/Recorded as submitted/).waitFor()
+  assert(await boxes.last().isChecked())
+  await other.getByRole('button',{name:'Essay',exact:true}).click()
+  await other.fill('#editor','Keep my essay')
+  await p.waitForFunction(()=>item(currentId).essay==='Keep my essay')
+  await inputs.nth(2).uncheck()
+  await other.locator('#cards').getByText('4 of 6 steps complete').waitFor({state:'attached'})
+  assert.equal(await other.inputValue('#editor'),'Keep my essay')
+  assert(await other.locator('#editor').evaluate(el=>el===document.activeElement))
+  await other.getByRole('button',{name:'Checklist',exact:true}).click()
+  await p.keyboard.press('Escape')
+  await p.getByRole('button',{name:'Applications',exact:true}).click()
+  p.once('dialog',d=>d.accept())
+  await p.locator('.removeApplication').click()
+  await other.locator('dialog').waitFor({state:'hidden'})
+  assert.equal(await boxes.count(),0)
+  await other.evaluate(()=>check(2,true))
+  assert.equal(await other.locator('#cards .entry').count(),0)
+ }
  assert.deepEqual(errors,[])
- await p.close()
+ await context.close()
 }
 ;(async()=>{
  const b=await chromium.launch({channel:'chrome'})
- try{await Promise.all([[320,568,'no-preference'],[390,844,'no-preference'],[1366,900,'no-preference'],[390,844,'reduce']].map(args=>verify(b,...args)));console.log('Reward checks passed')}
+ try{await Promise.all([[320,568,'no-preference'],[390,844,'no-preference'],[1366,900,'no-preference'],[390,844,'reduce'],[1200,840,'reduce','index.html']].map(args=>verify(b,...args)));console.log('Reward and cross-tab checklist checks passed')}
  finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

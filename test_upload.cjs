@@ -31,7 +31,8 @@ async function run(){
    const u=new URL(route.request().url())
    if(u.protocol==='blob:'||u.protocol==='data:')return route.continue()
    if(u.hostname!=='launchpad.invalid'){outside.push(u.hostname);return route.abort()}
-   if(u.pathname==='/')return route.fulfill({body:fs.readFileSync('index.html'),contentType:'text/html'})
+   if(/^\/[a-zA-Z]+-[0-9a-f]{16}\.txt$/.test(u.pathname))return route.fulfill({path:'public'+u.pathname,contentType:'text/plain'})
+   if(u.pathname==='/')return route.fulfill({body:fs.readFileSync('public/index.html'),contentType:'text/html'})
    return route.fulfill({status:404})
   })
   await page.goto('https://launchpad.invalid/')
@@ -67,9 +68,37 @@ async function run(){
    if(ok)assert.equal(await name.inputValue(),'Casey Morgan')
    await page.keyboard.press('Escape')
   }
+  const click=name=>page.getByRole('button',{name,exact:true}).first().click()
+  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.launchpadReal1).p)
+  const overrides={phone:'+1 (202) 555-0123',school:'Example University',degree:'BSc',major:'Engineering',year:'2028'}
+  await click('Student profile')
+  await page.getByPlaceholder('Your name',{exact:true}).fill('Robin Miller')
+  await page.getByPlaceholder('Email · GitHub · website').fill('student@example.org')
+  await page.getByPlaceholder('Include country code').fill(overrides.phone)
+  for(const [i,value] of [overrides.school,overrides.degree,overrides.major,overrides.year].entries())
+   await page.getByPlaceholder('Optional override').nth(i).fill(value)
+  await click('Done')
+  const before=await saved()
+  const importSample=async()=>{
+   await click('Upload resume')
+   await page.locator('#resumeFile').setInputFiles({name:'profile.txt',mimeType:'text/plain',buffer:Buffer.from(sample)})
+   await click('Save & find matches')
+  }
+  await importSample()
+  const after=await saved()
+  assert.equal(after.name,'Casey Morgan')
+  for(const [key,value] of Object.entries(overrides))assert.equal(after[key],value,key)
+  assert.equal(await page.evaluate(()=>pairText(0,0).split('\n')[1]),'student@example.org · '+overrides.phone)
+  await click('Student profile')
+  await click('Undo resume import')
+  assert.deepEqual(await saved(),before)
+  await importSample()
+  await page.reload()
+  assert.deepEqual(await page.evaluate(()=>S.p),after)
+  assert.equal(await page.evaluate(()=>resumeContact({contact:'student@example.org · +1-202-555-0123',phone:S.p.phone})),'student@example.org · +1-202-555-0123')
   assert.deepEqual(errors,[])
   assert.deepEqual(outside,[])
-  console.log('Resume import passed '+docs.length+' isolated Chrome cases')
+  console.log('Resume import passed '+docs.length+' isolated Chrome cases plus profile preservation, undo, reload and resume phone checks')
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

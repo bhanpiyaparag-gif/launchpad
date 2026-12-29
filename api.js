@@ -84,16 +84,41 @@ async function push(s,keys,body,ttl=21600){
  const payload=await buildPushPayload({data:body,options:{ttl}},s,keys)
  return fetch(s.endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(5000)})
 }
+// iCalendar folds physical lines at 75 UTF-8 octets, including the continuation space.
+function calendarLines(lines){
+ const utf8=new TextEncoder()
+ return lines.map(line=>{
+  let out='',size=0
+  for(const ch of line){
+   const n=ch.length===1&&ch.charCodeAt(0)<128?1:utf8.encode(ch).length
+   if(size+n>75){out+='\r\n ';size=1}
+   out+=ch;size+=n
+  }
+  return out
+ }).join('\r\n')+'\r\n'
+}
+const calendarText=t=>String(t).replace(/([\\,;])/g,'\\$1').replace(/\r\n?|\n/g,'\\n')
+const calendarStamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
+// A watch edit must advance the prior sequence even within one clock second.
+function calendarRevision(w,feed){
+ return Math.max(Math.floor(Date.now()/1000),(w?.revision||0)+1,(Math.floor(Date.parse(feed.at)/1000)||0)+1)
+}
 function calendarFile(feed,saved,revision=0){
- const date=v=>new Date(v).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
- const clean=t=>String(t).replace(/[\r\n]/g,' ').replace(/([\\,;])/g,'\\$1')
- let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Deadline Calendar//EN','X-WR-CALNAME:Launchpad deadlines','X-PUBLISHED-TTL:PT6H']
+ const seq=Math.max(revision,Math.floor(Date.parse(feed.at)/1000)||0)
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Deadline Calendar//EN','X-WR-CALNAME:Launchpad deadlines','X-PUBLISHED-TTL:PT6H']
  for(const [id,lead] of Object.entries(saved)){
- const e=feed.entries[id],r=e?.row
- if(!r||!lead||until(r)<Date.now())continue
- lines.push('BEGIN:VEVENT','UID:lp-'+id+'@launchpad','DTSTAMP:'+date(feed.at),'SEQUENCE:'+Math.max(revision,Math.floor(Date.parse(feed.at)/1000)),r[5].length===10?'DTSTART;VALUE=DATE:'+r[5].replaceAll('-',''):'DTSTART:'+date(r[5]),'SUMMARY:'+clean(r[0]+' - '+r[1]),'URL:'+r[9],'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Application deadline','TRIGGER:-P'+lead+'D','END:VALARM','END:VEVENT')
+  const r=feed.entries[id]?.row
+  if(!r||!lead||!(until(r)>Date.now()))continue
+  const allDay=r[5].length===10
+  lines.push('BEGIN:VEVENT','UID:lp-'+id+'@launchpad','DTSTAMP:'+calendarStamp(seq*1000),'SEQUENCE:'+seq,
+   allDay?'DTSTART;VALUE=DATE:'+r[5].replaceAll('-',''):'DTSTART:'+calendarStamp(r[5]),
+   'SUMMARY:'+calendarText(r[0]+' - '+r[1]))
+  if(link(r[9]))lines.push('URL:'+r[9])
+  lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Application deadline',
+   allDay?'TRIGGER;VALUE=DATE-TIME:'+calendarStamp(Date.parse(r[5]+'T00:00:00Z')-lead*864e5):'TRIGGER:-P'+lead+'D',
+   'END:VALARM','END:VEVENT')
  }
- return [...lines,'END:VCALENDAR',''].join('\r\n')
+ return calendarLines([...lines,'END:VCALENDAR'])
 }
 async function tick(b,origin,env){
  const last=await read(b,'lastCheck',0)
@@ -218,7 +243,7 @@ async function pagesBridge(req,b,origin){
  const token=w?.token||crypto.randomUUID()
  await write(b,'calendar/'+token,uid)
  if((await b.head(backup))?.etag!==next.etag)return fail('Workspace changed on another device.',409)
- await write(b,watchKey,{token,tags:v.workspace.tags,saved,revision:Math.max((w?.revision||0)+1,Math.floor(Date.now()/1000))})
+ await write(b,watchKey,{token,tags:v.workspace.tags,saved,revision:calendarRevision(w,directory)})
  return json({rev:next.etag,calendar:token})
 }
 async function deliverDevices(b,uid,origin,body,ttl,stamp){
@@ -252,7 +277,7 @@ export default {async fetch(req,env,ctx){
  if(uid&&(uid.length>512||/[\s\/\\?#\x00-\x1f\x7f]/.test(uid)))return fail('Invalid session',401)
  if(req.method==='GET'){
  const file=path==='/'?'/index.html':path
- if(Object.hasOwn(assets,file))return new Response(assets[file],{headers:{'Content-Type':file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"frame-ancestors 'self' https://chatgpt.com; object-src 'none'; base-uri 'self'"}})
+ if(Object.hasOwn(assets,file))return new Response(assets[file],{headers:{'Content-Type':file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.txt')?'text/plain; charset=utf-8':'text/html; charset=utf-8','Cache-Control':file.endsWith('.txt')?'public, max-age=31536000, immutable':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"frame-ancestors 'self' https://chatgpt.com; object-src 'none'; base-uri 'self'"}})
  if(path==='/api/reminders')return json(await runDeadlines(b,u.origin,env))
  if(path==='/api/reminders/status'){
  const x=await read(b,'clock/status',{})
@@ -308,7 +333,7 @@ export default {async fetch(req,env,ctx){
  const directory=await read(b,'directory',{feed:seed})
  if(!Object.keys(v.saved).every(k=>Object.hasOwn(directory.feed.entries,k)))return fail('Unknown listing')
  const token=w.token||crypto.randomUUID()
- await write(b,key,{token,tags:v.tags,saved:v.saved});await write(b,'calendar/'+token,uid)
+ await write(b,key,{token,tags:v.tags,saved:v.saved,revision:calendarRevision(w,directory.feed)});await write(b,'calendar/'+token,uid)
  return json({token})
  }
  if(path==='/api/push'&&validPush(v)){

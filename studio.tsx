@@ -1,27 +1,61 @@
 import React,{useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 let worker:Worker|null=null
+const wordCount=(text:string)=>(text.match(/\S+/g)||[]).length
+// Shorten generated previews only. A student can always inspect the untouched text.
+function fitDraft(text:string,limit:number){
+ const words=Array.from(text.matchAll(/\S+/g))
+ if(words.length<=limit)return text
+ const prefix=text.slice(0,words[limit].index).trimEnd()
+ const boundaries=[...prefix.matchAll(/[.!?][”"’')\]]*(?=\s|$)|\n+/g)]
+ const end=boundaries.at(-1)
+ if(end){
+  const complete=prefix.slice(0,end.index+end[0].length).trimEnd()
+  if(wordCount(complete)>=Math.min(12,Math.floor(limit/3)))return complete
+ }
+ // For a run-on sentence, make the cut visible rather than inventing an ending.
+ return prefix.replace(/[,;:–—-]+$/,'')+'…'
+}
+// Only filter high-confidence, unsupported biographical claims from generated
+// essays. Manual edits never pass through this check. Keep the model output.
+function essayPreview(text:string,student:string,p:typeof S.p,max:number){
+ const facts=student.toLowerCase()
+ const unsupported=/\b(?:\d+(?:[.,]\d+)*%?|(?:one|two|three|four|five|six|seven|eight|nine|ten) (?:years?|semesters?|months?)|degree(?: in [\p{L} -]+)?|bachelor['’]?s?|master['’]?s? degree|ph\.?d|graduated|enrolled|scholarship|employed|(?:worked|interned|studied|volunteered) (?:at|for|with) [\p{L}\d&-]+|attended [\p{L}\d&-]+|won (?:a|an|the))\b/giu
+ const sentences=text.split(/(?<=[.!?])\s+|\n+/)
+ const safe=sentences.filter(sentence=>!(sentence.match(unsupported)||[]).some(claim=>!facts.includes(claim.toLowerCase())))
+ let preview=safe.length===sentences.length?text:safe.join(' ')
+ const first=p.action?.trim().split(/(?<=[.!?])\s+|\n/)[0]||''
+ const details=(first.toLowerCase().match(/[\p{L}]{5,}/gu)||[]).filter(w=>!['built','worked','using','developed','created','designed'].includes(w))
+ const shown=fitDraft(preview,max).toLowerCase()
+ if(/^I\s/i.test(first)&&wordCount(first)<=max*.4&&details.length&&!details.some(word=>shown.includes(word))){
+  preview=(first.replace(/([^.!?])$/,'$1.')+' '+preview).trim()
+ }
+ const starter=[first,p.project,p.skills&&'My skills include '+p.skills,p.more].find(v=>v?.trim())?.trim()||student.trim()
+ return {text:preview||starter.replace(/([^.!?])$/,'$1.'),warning:safe.length!==sentences.length,starter:!safe.length}
+}
 function Writer(){
  const field=dlg.querySelector('#mailBody,#pairEditor,#editor')
  const kind=field.id==='mailBody'?'email':field.id==='editor'?'essay':tab===3?'resume':'cover letter'
- const profile=[S.p.edu,S.p.skills,S.p.project,S.p.action,S.p.result,S.p.more,item(currentId).why,item(currentId).give].filter(Boolean).join('\n')
+ const readProfile=()=>[S.p.edu,S.p.skills,S.p.project,S.p.action,S.p.result,S.p.more,item(currentId).why,item(currentId).give].filter(Boolean).join('\n')
+ const profile=readProfile()
  const [status,msg]=useState(''),[result,set]=useState(''),[busy,lock]=useState(false)
- const [goal,prompt]=useState(''),[max,cap]=useState(220)
+ const [goal,prompt]=useState(''),[limit,cap]=useState('220'),[original,keep]=useState('')
+ const max=Number(limit),valid=Number.isInteger(max)&&max>=40&&max<=500
  const owner=useRef<Worker|null>(null)
- const previousPreview=useRef('')
+ const previousPreview=useRef(''),automatic=useRef('')
  function stop(){
   if(owner.current){owner.current.terminate();worker=owner.current=null;set(previousPreview.current)}
   lock(false)
  }
  useEffect(()=>()=>{if(owner.current)stop()},[])
  async function write(){
- if(owner.current||busy||!Number.isInteger(max)||max<40||max>500)return
+ if(owner.current||busy||!valid)return
  const p=S.p,i=currentId,r=item(i),a=data[i],c=kind==='email'?contactFor(i):null
  if(!p.project&&!p.skills&&!p.more)return msg('Add your skills or a project to Student profile first.')
  const input={
   kind,words:max,title:a[0].slice(0,240),organization:a[1].slice(0,240),
   requirements:[a[7],a[8],r.brief].join(' ').slice(0,1150),
-  student:profile.slice(0,2400),question:goal.slice(0,700),
+  student:readProfile().slice(0,2400),question:goal.slice(0,700),
   recipient:(c?.name||'').slice(0,150),program:(c?.scope||'').slice(0,300)
  }
  previousPreview.current=result
@@ -36,28 +70,47 @@ function Writer(){
  if(d.progress)msg(d.progress)
  if(d.chunk)set(x=>x+d.chunk)
  if('result' in d){
- let text=d.result.replace(/\*\*/g,'')
- if(kind==='essay'&&p.action&&!text.toLowerCase().includes(p.action.toLowerCase().slice(0,30)))text=p.action.trim().replace(/([^.?!])$/,'$1.')+'\n\n'+text
+ let text=String(d.result||'').replace(/\*\*/g,'').trim()
+ if(!text){msg('The draft was empty. Try a shorter question or use the template.');stop();return}
  if(kind==='resume')text=[p.name,p.contact,p.phone,text].filter(Boolean).join('\n')
- set(text);msg('Check names, facts and requirements before using this draft.');lock(false);owner.current=null
+ const checked=kind==='essay'?essayPreview(text,input.student,p,max):{text,warning:false,starter:false}
+ const preview=fitDraft(checked.text,max)
+ automatic.current=preview;keep(text);set(preview)
+ msg((checked.starter?'Unverified claims were set aside. Start with your profile or review the full draft. ':checked.warning?'Some claims could not be verified against your profile. ':'')+(preview!==checked.text?'Shortened to fit. Review the ending. ':'')+'Check names, facts and requirements before using this draft.');lock(false);owner.current=null
  }}
  worker.postMessage(input)
  }catch{stop();msg('Could not start AI on this device.')}
  }
  const facts=(profile+' '+data[currentId].slice(0,9).join(' ')+' '+S.p.name+' '+S.p.contact+' '+S.p.phone).toLowerCase()
  const claims=Array.from(new Set(result.match(/\b(?:\d+(?:[.,]\d+)*%?|[A-Z]{2,}|[Aa]spiring [a-z]+|[A-Za-z]+ (?:degree|expert|engineer|specialist|scientist)|[Pp]articipant|[Ff]ellow|[Pp]revious|[Hh]oned|[Pp]articipated|[Ee]mployed|expertise|[Pp]assion for [a-z]+)\b/g)||[])).filter((x:string)=>!facts.includes(x.toLowerCase())).slice(0,12)
- let count=result.trim()?result.trim().split(/\s+/).length:0
+ const count=wordCount(result),over=valid&&count>max
+ function useDraft(){
+  if(busy||!count||!field.isConnected)return
+  if(field.value.trim()&&field.value!==result&&!confirm('Replace the current editor text with this draft?'))return
+  field.value=result
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+  msg(over?'Copied to the editor. Shorten it before submitting.':'Copied to the editor. Review before sending.')
+  field.focus({preventScroll:true})
+  field.scrollIntoView({block:'center',behavior:'instant'})
+ }
  return <details><summary><strong>Write with AI</strong> · {kind}</summary>
  <p>Runs locally. The first use downloads Qwen 0.5B and its runtime from Hugging Face and jsDelivr. Allow about 820 MB and several minutes on desktop. Your profile stays on this device during writing.</p>
- <label>Prompt or instructions<input maxLength={700} value={goal} onChange={e=>prompt(e.target.value)} placeholder="Paste the question or describe the tone"/></label>
- <label>Word limit<input type="number" min="40" max="500" value={max} onChange={e=>cap(+e.target.value)}/></label>
- {busy?<button onClick={stop}>Cancel</button>:<button className="primary" disabled={!Number.isInteger(max)||max<40||max>500} onClick={write}>Generate {kind}</button>}
+ <label>Prompt or instructions<input disabled={busy} maxLength={700} value={goal} onChange={e=>prompt(e.target.value)} placeholder="Paste the question or describe the tone"/></label>
+ <label>Word limit<input disabled={busy} type="number" min="40" max="500" value={limit} onChange={e=>cap(e.target.value)}/></label>
+ {!valid&&<p>Choose a whole number from 40 to 500 to generate a draft.</p>}
+ {busy?<button onClick={()=>{stop();msg('Generation stopped.')}}>Cancel</button>:<button className="primary" disabled={!valid} onClick={write}>Generate {kind}</button>}
  <div role="status">{status}</div>
- {!!result&&<><label>AI preview · {count} words{count>max?' · shorten before use':''}<textarea readOnly={busy} value={result} onChange={e=>set(e.target.value)}/></label>
- <div className="proof"><strong>Compare with your profile</strong><p style={{whiteSpace:'pre-wrap'}}>{profile}</p>
- <strong>{claims.length?'Check these phrases against your records':'Check every claim, including education and experience'}</strong><p>{claims.join(' · ')}</p>
- <small>Automated checks can miss unsupported details. Follow the organiser’s AI policy.</small></div>
- <button disabled={busy||count>max||!Number.isInteger(max)||max<40||max>500} onClick={()=>{if(!confirm('Have you verified the claims and want to use this preview in the editor?'))return;field.value=result;field.dispatchEvent(new Event('input',{bubbles:true}));msg('Saved to the editor. Review before sending.')}}>Use this draft</button></>}
+ {!!result&&<><label>AI preview · {count} words<textarea readOnly={busy} value={result} onChange={e=>set(e.target.value)}/></label>
+ {!busy&&over&&<p role="status">{count-max} words over your limit. You can shorten this here or in the editor.</p>}
+ <button className="primary" disabled={busy||!count} onClick={useDraft}>{busy?'Writing…':'Use this draft'}</button>
+ {!busy&&over&&<button onClick={()=>{keep(result);automatic.current=fitDraft(result,max);set(automatic.current);msg('Shortened to fit. Review the ending and check names and facts.')}}>Fit to {max} words</button>}
+ {!busy&&original&&result!==original&&<button onClick={()=>{
+  if(result!==automatic.current&&!confirm('Restore the full draft and replace your preview edits?'))return
+  set(original);msg('Full draft restored. Check names, facts and the word count.')
+ }}>Show full draft</button>}
+ <div className="proof"><strong>{claims.length?'Check these phrases against your records':'Check every claim, including education and experience'}</strong><p>{claims.join(' · ')}</p>
+ <details><summary>Compare with your profile</summary><p style={{whiteSpace:'pre-wrap'}}>{profile}</p></details>
+ <small>Automated checks can miss unsupported details. Follow the organiser’s AI policy.</small></div></>}
  </details>
 }
 let mounted,root
@@ -182,7 +235,7 @@ function Cloud(){
  const link=user?.token?location.origin+'/calendar/'+user.token+'.ics':''
  return <div className="cloudBox">
  <p>Drafts and profile details stay in this browser until you choose to save a cloud copy. Use a personal device.</p>
- {user&&!user.signed&&<><a href="/signin-with-chatgpt?return_to=/" target="_top">Sign in with ChatGPT</a><p>Optional for backups, calendar subscriptions and push alerts. Anyone can use the directory and AI writer without signing in.</p></>}
+ {user&&!user.signed&&<><a href={'/signin-with-chatgpt?return_to='+encodeURIComponent('/?account=1')} target="_top">Sign in with ChatGPT</a><p>Optional for backups, calendar subscriptions and push alerts. Anyone can use the directory and AI writer without signing in.</p></>}
  {user?.signed&&<><strong>{user.email||'Signed in'}</strong>
  <h3>My workspace</h3>
  <p>Save a snapshot of your profile, notes, interests, applications and drafts. Restore it on another device before editing. Snapshots replace earlier copies.</p>
@@ -216,7 +269,7 @@ function startPagesCloud(){
  const storage=localStorage
  const deviceKey='launchpad-device-v1',syncKey='launchpad-sync-v1',feedKey='launchpad-directory-v1'
  let device=storage.getItem(deviceKey)||'',snapshot=JSON.parse(storage.getItem(syncKey)||'null')
- let server=null,ready=false,paused=false,conflict=false,busy=false,scheduled=0,notice='',status='',last='',pending=null
+ let server=null,ready=false,paused=false,conflict=false,busy=false,scheduled=0,notice='',status='',last=JSON.stringify(S),pending=null
  let redraw=()=>{},cloudRoot=null
  const button=document.querySelector('button[onclick="openCloud()"]')
  const update=()=>{
@@ -286,8 +339,9 @@ function startPagesCloud(){
  }
  function applyWorkspace(value){
   if(!value?.p||!value.items)throw Error('Cloud copy unavailable.')
-  storage.setItem('launchpadReal1',JSON.stringify(value))
-  S=value;remember(server.rev);conflict=false;enabled=true;ready=true
+  const raw=JSON.stringify(value)
+  storage.setItem('launchpadReal1',raw)
+  S=JSON.parse(raw);remember(server.rev);conflict=false;enabled=true;ready=true
   refreshWorkspace()
  }
  function syncSoon(delay=850){
@@ -297,9 +351,21 @@ function startPagesCloud(){
  }
  window.syncWatch=()=>{
   if(!device){localDeadlines();return}
-  if(!ready||conflict||current()===last)return
+  // Record edits even while the initial revision check is offline or pending.
+  if(!snapshot||current()===last)return
   if(!snapshot.dirty){snapshot.dirty=true;storage.setItem(syncKey,JSON.stringify(snapshot))}
   syncSoon()
+ }
+ function remindersFor(workspace){
+  const saved={}
+  for(const [id,item] of Object.entries(workspace.items))if(item.saved)saved[id]=item.lead||0
+  return {tags:workspace.tags,saved}
+ }
+ function remindersDiffer(){
+  if(!server?.workspace||!server.watch)return false
+  const expected=remindersFor(server.workspace),active=server.watch
+  return JSON.stringify([...expected.tags].sort())!==JSON.stringify([...active.tags].sort())||
+   JSON.stringify(expected.saved)!==JSON.stringify(active.saved)
  }
  async function save(replace=false){
   if(!device||!server||conflict&&!replace)return
@@ -308,7 +374,7 @@ function startPagesCloud(){
   const refs=Object.fromEntries(Object.keys(value.items).map(i=>[i,String(feed.entries[i]?.ref)]))
   setStatus('Saving changes…')
   const result=await request('save',{workspace:value,refs,rev:replace?server.rev:snapshot.rev},true)
-  server={...server,...result,workspace:value}
+  server={...server,...result,workspace:value,watch:remindersFor(value)}
   conflict=false;enabled=true;ready=true;paused=false
   remember(result.rev);last=raw
   if(current()!==raw)window.syncWatch()
@@ -317,7 +383,9 @@ function startPagesCloud(){
  function useRemote(){
   const cloud=server.workspace
   if(!cloud)throw Error('No cloud copy found.')
+  const syncReminders=!server.calendar||!server.watch||remindersDiffer()
   applyWorkspace(cloud)
+  if(syncReminders)return save(true)
   setStatus('Synced · Deadline checks run hourly.')
  }
  async function pull(force=false){
@@ -326,6 +394,7 @@ function startPagesCloud(){
   const state=await request('state',{rev:force||!prev?null:prev.rev,at:storage.getItem(feedKey)?feed.at:null})
   if(dlg.open&&!dlg.querySelector('#pagesCloud')&&(state.directory||state.changed)){pending=true;return}
   pending=false
+  const dirty=snapshot?.dirty||current()!==last
   if(state.directory){
    applyFeed(state.directory)
    if(!dlg.open||dlg.querySelector('#pagesCloud'))render()
@@ -336,15 +405,18 @@ function startPagesCloud(){
   if(conflict){update();return}
   const first=!snapshot||snapshot.base!==S.base
   const remoteChanged=!first&&snapshot.rev!==state.rev
-  const dirty=snapshot?.dirty||(ready&&current()!==last)
+  // The hosted app can update reminders independently of the backup revision.
+  if(remindersDiffer()){
+   conflict=true
+   setStatus('Active reminders differ from the cloud copy. Review before replacing them.')
+   return
+  }
   if(first||remoteChanged){
-   if(server.workspace&&(!hasWork()||(!first&&!dirty)||JSON.stringify(server.workspace)===current())){
-    useRemote()
-    if(!server.calendar)await save(true)
-    return
+   if(server.workspace&&((!dirty&&(!first||!hasWork()))||JSON.stringify(server.workspace)===current())){
+    return useRemote()
    }
    if(!server.workspace&&first&&!state.watch){await save(true);return}
-   if(!server.workspace&&state.watch&&first&&!hasWork()){
+   if(!server.workspace&&state.watch&&first&&!dirty&&!hasWork()){
     S.tags=state.watch.tags
     for(const [k,lead] of Object.entries(state.watch.saved))S.items[k]={saved:true,lead}
     refreshWorkspace();await save(true);return
@@ -355,6 +427,7 @@ function startPagesCloud(){
   }
   enabled=true;ready=true
   if(dirty){await save();return}
+  if(server.workspace&&(!server.calendar||!server.watch))return save(true)
   remember(state.rev)
   setStatus('Synced · Deadline checks run hourly.')
  }
@@ -415,7 +488,8 @@ function startPagesCloud(){
      {conflict&&server?<><h3>Choose your workspace</h3>
       <p>Keep this device’s work or load your cloud copy. This replaces the other copy, including its reminder settings.</p>
       {!server.workspace&&<p>Reminder settings from an earlier session are already on this account. Keep this device to replace them, or disconnect to leave them unchanged.</p>}
-      {server.workspace&&<button disabled={busy} onClick={done(()=>{if(confirm('Replace this browser’s work with the cloud copy?'))useRemote()})}>Use cloud copy</button>}
+      {remindersDiffer()&&<p>Active reminders may be newer than the backup. Either choice replaces them. Disconnect to leave them unchanged.</p>}
+      {server.workspace&&<button disabled={busy} onClick={done(()=>{if(confirm('Replace this browser’s work and the account’s active reminders with the cloud copy?'))return useRemote()})}>Use cloud copy</button>}
       <button disabled={busy} onClick={done(()=>{if(confirm('Use this device and overwrite the cloud copy and reminder settings?'))return save(true)})}>Keep this device’s copy</button></>:
       <button disabled={busy} onClick={done(()=>pull(true))}>{paused?'Retry connection':'Sync now'}</button>}
      {calendar&&!conflict&&<>
@@ -433,7 +507,14 @@ function startPagesCloud(){
      <button disabled={busy} onClick={done(async()=>{if(!confirm('Disconnect this browser and stop its push alerts? Your cloud and local copies will remain.'))return;await request('disconnect');forget();location.reload()})}>Disconnect device</button>
      <p><a href={cloudHome+'/?account=1'} target="_blank" rel="noopener noreferrer">Manage linked devices and cloud data</a></p>
     </>}
-   <button disabled={busy} onClick={done(async()=>{if(!confirm('Clear this browser’s local Launchpad workspace? Cloud copies stay available.'))return;if(device)await request('disconnect');forget();storage.removeItem('launchpadReal1');storage.removeItem(feedKey);location.reload()})}>Clear local data</button>
+   <button disabled={busy} onClick={done(async()=>{
+    if(!confirm('Clear this browser’s local Launchpad workspace? Cloud copies stay available.'))return
+    let failed=false
+    if(device)try{await request('disconnect')}catch{failed=true}
+    forget();storage.removeItem('launchpadReal1');storage.removeItem(feedKey)
+    if(failed)alert('Local data cleared. The device link may still be active. To stop push alerts, open the hosted app when online and choose Revoke GitHub devices in Cloud & alerts.')
+    location.reload()
+   })}>Clear local data</button>
   </div>
  }
  window.openCloud=()=>{
