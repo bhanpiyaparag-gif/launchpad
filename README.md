@@ -14,6 +14,8 @@ Discover student opportunities, import a résumé and take an application from a
 
 ### AI and privacy
 
+The public GitHub Pages homepage loads Google Analytics for visits without query strings or fragments. The loader skips local files, previews, cloud connection links, browsers with Global Privacy Control or Do Not Track enabled, and other hosted copies. Tests block external reporting.
+
 The model runs locally in a dedicated web worker. Qwen2.5 0.5B Instruct (Apache 2.0) downloads from [Hugging Face](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) with an ONNX runtime from jsDelivr. Allow roughly 820 MB plus several GB of free memory. Browser caching is best effort. Use a desktop for generation. No AI key or payment is required. The model may invent facts. Phrase highlighting is a heuristic. Inputs are not sent to a generation API. Asset servers receive normal network metadata.
 
 The app stores unencrypted drafts and profiles in your browser. Use a personal device. Raw résumé files stay on the device. Connecting cloud sync shares the profile and text you saved, including notes, drafts, interests, applications and reminder settings.

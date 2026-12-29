@@ -8,6 +8,7 @@ const pages='https://bhanpiyaparag-gif.github.io/launchpad/'
 const site='https://launchpad-open.supplecypress128.chatgpt.site'
 const objects=new Map(),errors=[]
 let conflicts=0
+const analyticsPages=[]
 const b={
  async get(k){const o=objects.get(k);return o?{etag:o.etag,json:()=>JSON.parse(o.data)}:null},
  async head(k){return objects.get(k)},
@@ -30,17 +31,11 @@ async function open(storageCase){
  p.on('console',m=>{if(m.type()==='error'&&!m.text().includes('409 (Conflict)'))errors.push(m.text().slice(0,120))})
  await p.route('**/*',async r=>{
   const request=r.request(),url=new URL(request.url())
-  
-// Mock Google Analytics during automated tests
-if(url.origin==='https://www.googletagmanager.com'
-   && url.pathname==='/gtag/js'){
- return r.fulfill({
-  status:200,
-  contentType:'application/javascript',
-  body:''
- })
-}
-
+  // Exercise the live analytics loader without contacting Google.
+  if(url.origin==='https://www.googletagmanager.com'&&url.pathname==='/gtag/js'){
+   analyticsPages.push(request.frame().url())
+   return r.fulfill({contentType:'application/javascript',body:''})
+  }
   if(request.url().startsWith(pages)){
    const file=url.pathname.slice('/launchpad/'.length)||'index.html'
    if(!['index.html','studio.js','push.js','feed.js','ai.js'].includes(file))return r.abort()
@@ -132,6 +127,8 @@ try{
  await p.evaluate(()=>{record(0).saved=false;record(0).lead=0;persist()})
  await wait(async()=>!(await alarm()).includes('BEGIN:VEVENT'))
  assert.equal(conflicts,1)
+ assert.ok(analyticsPages.length>0)
+ assert.ok(analyticsPages.every(url=>url===pages),'Analytics loaded on a sign-in or cloud page')
  assert.deepEqual(errors,[])
  console.log('Pages handoff, opt-in, two browsers, conflict handling, edits during reload and subscribed alarms passed.')
 }catch(e){
