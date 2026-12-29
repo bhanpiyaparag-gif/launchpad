@@ -1463,22 +1463,19 @@ async function buildDoc(text,k,title){
   ctx.fillText(line,left,asc)
   const image=await pdf.embedPng(canvas.toDataURL('image/png'))
   page.drawImage(image,{x:x-left/scale,y:y-(canvas.height-asc)/scale,width:canvas.width/scale,height:canvas.height/scale})
-  // Each invisible text code maps to its original Unicode via a PDF ToUnicode CMap.
+  // Each invisible character code maps to its original Unicode via a PDF ToUnicode CMap.
   // Use a line-local encoding so even mixed alphabets survive copy and extraction.
   const letters=Array.from(line),context=pdf.context
   const hex=i=>i.toString(16).padStart(2,'0')
-  const blank=context.register(context.flateStream('1000 0 d0'))
-  for(let start=0;start<letters.length;start+=96){
-   const part=letters.slice(start,start+96),n=part.length
-   const codes=part.map((_,i)=>hex(i+1))
+  for(let start=0;start<letters.length;start+=90){
+   const part=letters.slice(start,start+90),n=part.length
+   const codes=part.map((_,i)=>hex(i+33))
    const pairs=part.map((c,i)=>'<'+codes[i]+'> <'+lib.PDFHexString.fromText(c).asString().slice(4)+'>').join('\n')
-   const map='/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Launchpad def /CMapType 2 def 1 begincodespacerange <01> <60> endcodespacerange '+n+' beginbfchar\n'+pairs+'\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end'
-   const fontRef=context.register(context.obj({Type:'Font',Subtype:'Type3',FontBBox:[0,-200,1000,800],FontMatrix:[.001,0,0,.001,0,0],
-    FirstChar:1,LastChar:n,Widths:part.map(()=>1000),Encoding:{Type:'Encoding',Differences:[1,...part.map(()=>'blank')]},
-    CharProcs:{blank},Resources:{},ToUnicode:context.register(context.flateStream(map))}))
+   const map='/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Launchpad def /CMapType 2 def 1 begincodespacerange <21> <7A> endcodespacerange '+n+' beginbfchar\n'+pairs+'\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end'
+   const fontRef=context.register(context.obj({Type:'Font',Subtype:'Type1',BaseFont:'Courier',Encoding:'WinAnsiEncoding',ToUnicode:context.register(context.flateStream(map))}))
    const key=page.node.newFontDictionary('Native',fontRef)
    const step=w/letters.length
-   page.pushOperators(lib.beginText(),lib.setFontAndSize(key,size),lib.setTextMatrix(step/size,0,0,1,x+start*step,y),lib.showText(lib.PDFHexString.of(codes.join(''))),lib.endText())
+   page.pushOperators(lib.pushGraphicsState(),lib.beginText(),lib.setTextRenderingMode(3),lib.setFontAndSize(key,size),lib.setTextMatrix(step/(size*.6),0,0,1,x+start*step,y),lib.showText(lib.PDFHexString.of(codes.join(''))),lib.endText(),lib.popGraphicsState())
   }
  }
  pdf.setTitle(docKinds[k]+' — '+title);pdf.setCreator('Launchpad')
