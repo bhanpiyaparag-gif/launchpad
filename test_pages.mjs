@@ -30,6 +30,17 @@ async function open(storageCase){
  p.on('console',m=>{if(m.type()==='error'&&!m.text().includes('409 (Conflict)'))errors.push(m.text().slice(0,120))})
  await p.route('**/*',async r=>{
   const request=r.request(),url=new URL(request.url())
+  
+// Mock Google Analytics during automated tests
+if(url.origin==='https://www.googletagmanager.com'
+   && url.pathname==='/gtag/js'){
+ return r.fulfill({
+  status:200,
+  contentType:'application/javascript',
+  body:''
+ })
+}
+
   if(request.url().startsWith(pages)){
    const file=url.pathname.slice('/launchpad/'.length)||'index.html'
    if(!['index.html','studio.js','push.js','feed.js','ai.js'].includes(file))return r.abort()
