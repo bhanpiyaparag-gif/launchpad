@@ -104,8 +104,43 @@ async function verify(){
  assert.equal(await p.locator('#homeSearch #query').count(),1)
  await p.emulateMedia({reducedMotion:'reduce'})
 
+ for(const width of [320,390]){
+  await p.setViewportSize({width,height:844})
+  for(const name of ['Discover','Saved','Applications']){
+   await p.getByRole('button',{name,exact:true}).click()
+   assert(await p.locator('#query').evaluate(el=>{
+    const ctx=document.createElement('canvas').getContext('2d')
+    ctx.font=getComputedStyle(el).font
+    return ctx.measureText(el.placeholder).width<=el.clientWidth
+   }),name+' placeholder clipped at '+width)
+  }
+ }
+ await p.getByRole('button',{name:'Discover',exact:true}).click()
+ await p.locator('#query').fill('CERN Summer Student Programme')
+ await p.locator('.entrytitle').first().click()
+ await p.selectOption('[aria-label=Reminder]','1')
+ await p.getByRole('button',{name:'Start application'}).click()
+ await p.keyboard.press('Escape')
+ await p.getByRole('button',{name:'Saved',exact:true}).click()
+ await p.locator('#query').fill('CERN Summer Student Programme')
+ assert.equal(await p.locator('#listTitle small').innerText(),'1 listing')
+ const bookmark=p.locator('article .save').first(),prompts=[]
+ p.on('dialog',async d=>{prompts.push(d.message());if(prompts.length===2)await d.accept();else await d.dismiss()})
+ await bookmark.click()
+ assert.match(prompts[0],/turn off.*reminder.*progress.*My applications/)
+ assert.match(await p.locator('article').innerText(),/Reminder/)
+ await bookmark.click()
+ assert.equal(await p.locator('#listTitle small').innerText(),'0 listings')
+ await p.getByRole('button',{name:'Applications',exact:true}).click()
+ await p.locator('#query').fill('CERN Summer Student Programme')
+ assert.equal(await p.locator('#listTitle small').innerText(),'1 listing')
+ assert.doesNotMatch(await p.locator('article').innerText(),/Reminder/)
+ await bookmark.click()
+ await bookmark.click()
+ assert.equal(prompts.length,2)
+ assert.equal(await bookmark.getAttribute('aria-pressed'),'false')
  assert.deepEqual(errors,[])
- console.log('Discover passed: 6 widths, search, picks, Explore, edge previews, swipe, hold, reduced motion and tab switching')
+ console.log('Discover passed: 6 widths, search, picks, Explore, edge previews, swipe, hold, reduced motion, tab switching, mobile search, counts and reminder confirmation')
  }finally{await browser.close()}
 }
 verify().catch(e=>{console.error(e);process.exitCode=1})

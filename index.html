@@ -60,7 +60,7 @@ em{color:var(--red);font-style:italic}.folio,.rubric,.eyebrow{font:12px/1.6 Menl
 .titlebar h2 small{font:500 15px "DM Sans";letter-spacing:0;margin-left:6px}
 .sync{font-size:13px;color:var(--gray);font-weight:500;gap:6px}.sync:hover{color:var(--red)}.badge{height:8px;width:8px;padding:0;background:#307a5b;font-size:0}.badge.late{background:var(--red)}
 #types{gap:26px}.choice{gap:14px;padding:7px 0 14px}
-.lookup{width:284px;display:flex;gap:10px;align-items:center;border:1px solid #c5c2b7;margin:0;padding:9px 13px;font-size:14px;border-radius:4px}.lookup input[type=search]{padding:0;background:transparent;margin:0;border:0;outline:none}.lookup:focus-within{border-color:var(--red)}
+.lookup{width:284px;display:flex;gap:10px;align-items:center;border:1px solid #c5c2b7;margin:0;padding:9px 13px;font-size:14px;border-radius:4px}.lookup input[type=search]{min-width:0;flex:1;padding:0;background:transparent;margin:0;border:0;outline:none}.lookup:focus-within{border-color:var(--red)}
 .controls,#toolbar{flex-wrap:wrap;gap:8px}.controls{padding-bottom:17px}.controls button,.controls select{padding:8px 12px;background:transparent;font-size:14px;max-width:208px;min-width:0}.controls button:hover,.controls select:hover{background:var(--faint)}.controls button[aria-pressed=true],.controls .selected,.controls button[aria-expanded=true]{background:var(--ink);color:white}.controls #clear{color:var(--red)}#toolbar{display:contents}#topics:before{content:'+';font:18px/1 'DM Sans'}#interestBox{margin:0 0 15px}#search{background:white;border:1px solid var(--line);border-radius:5px;box-shadow:none;margin-bottom:6px}
 .entry,.entry:hover{display:grid;align-items:center;grid-template-columns:39px minmax(0,2.45fr) minmax(95px,.75fr) minmax(104px,.92fr) minmax(145px,.96fr) 38px;gap:18px;padding:20px 4px;margin:0;border:none;border-top:1px solid var(--line);box-shadow:none;background:transparent;border-radius:0;cursor:pointer;font-size:14px;transition:background .18s}
 .entry:first-child{border-top-color:var(--ink)}.entry:hover{background:#f1efe5}.entry .idx{font:italic 21px 'DM Serif Display';color:var(--red);align-self:start;line-height:1.4}
@@ -341,6 +341,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <button class=avatar aria-label="Student profile" onclick="profile()"></button></div>
 </header></aside>
 <main>
+<p id=storageWarning class=panel role=status hidden></p>
 <section class=hero>
 <div class="row between mast"><h1>Your Launchpad for <em>Success</em></h1><div class=folio></div></div>
 <section class="feature discover">
@@ -362,7 +363,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div class="row between titlebar"><h2 id=listTitle></h2><button class=sync aria-label="Listing activity" onclick="updates()" title="View updates"><span class=badge></span><span id=refreshStatus role=status></span></button></div>
 <div id=tools>
 <div class="row between choice"><div id=types class=row></div>
-<div class=lookup role=search><svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width="1.8"><path d="M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6"/></svg><input type=search aria-label="Search directory" id=query placeholder="Search title, skill or city" oninput="limit=24;render()"><button class=doSearch type=button>Search</button></div></div>
+<div class=lookup role=search><svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width="1.8"><path d="M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6"/></svg><input type=search aria-label="Search directory" id=query placeholder="Title, skill or city" oninput="limit=24;render()"><button class=doSearch type=button>Search</button></div></div>
 <div class="row controls"><button onclick="openCloud()">Cloud &amp; alerts</button><button id=topics aria-label="My interests" onclick="interestPanel()" aria-expanded=false>My interests</button><div class=row id=toolbar></div><button id=contactsOnly onclick="contactsOnly=!contactsOnly;limit=24;render()">With email</button><button class=plain id=clear onclick="clearAll()">Reset</button></div>
 <div id=interestBox hidden><form class=row id=search></form><small>Separate interests with commas. Any matching topic counts. Remove a topic with ×.</small></div>
 </div>
@@ -393,8 +394,44 @@ const listings=f=>f.entries.map(e=>e.row.map((value,k)=>{
 }))
 let data=listings(feed)
 let S={tags:[],items:{},p:{},base:Date.now()},page=0,type=-1,region='',loc='',order='',currentId,tab,timer
-try{S=JSON.parse(localStorage.launchpadReal1)||S}catch{}
-function persist(){try{localStorage.launchpadReal1=JSON.stringify(S);queueMicrotask(()=>sendPrefs())}catch{const note=$('#notice');note.textContent='Storage full. Export your notes before closing.'}}
+let unreadableWorkspace=false
+function restoreWorkspace(raw){
+ const v=JSON.parse(raw),object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
+ if(!object(v))throw Error('Invalid workspace')
+ if(!object(v.p))v.p={}
+ if(!object(v.items))v.items={}
+ v.tags=Array.isArray(v.tags)?v.tags.filter(t=>typeof t==='string'):[]
+ if(!Number.isSafeInteger(v.base))v.base=Date.now()
+ for(const [key,value] of Object.entries(v.p))if(typeof value!=='string')delete v.p[key]
+ for(const [key,row] of Object.entries(v.items)){
+  if(!/^\d+$/.test(key)||!object(row)){delete v.items[key];continue}
+  for(const name of ['checks','pausedChecks'])if(!Array.isArray(row[name])||row[name].length!==6)delete row[name]
+  if(row.packet){
+   if(!Array.isArray(row.packet.edits))delete row.packet
+   else if(!Array.isArray(row.packet.generated)||!Array.isArray(row.packet.stale))delete row.packet.key
+  }
+ }
+ if(v.localDeadlines&&(!object(v.localDeadlines.seen)||!Array.isArray(v.localDeadlines.alerts)))delete v.localDeadlines
+ return v
+}
+try{
+ const saved=localStorage.launchpadReal1
+ if(saved)S=restoreWorkspace(saved)
+}catch{unreadableWorkspace=true}
+function persist(){
+ const warning=$('#storageWarning')
+ try{
+  if(unreadableWorkspace)throw Error()
+  localStorage.launchpadReal1=JSON.stringify(S)
+  warning.hidden=true
+  queueMicrotask(()=>sendPrefs())
+  return true
+ }catch{
+  warning.textContent=unreadableWorkspace?'Browser data is unavailable. Changes in this tab are temporary. Export your work before closing.':'Browser storage is full. Recent changes are unsaved. Export your work before closing.'
+  warning.hidden=false
+  return false
+ }
+}
 persist()
 const dayOnly=i=>data[i][5].length===10
 const deadline=i=>new Date(data[i][5]+(dayOnly(i)?'T23:59:59Z':''))
@@ -422,14 +459,23 @@ function formDataFor(i){
  const profile=analyzeRole(i)
  return {name,first:parts.length>1?parts[0]:'',last:parts.length>1?parts.at(-1):'',email:contact.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0]||'',phone:p.phone||contact.match(/(?:^|[\s·])([+]?[\d(][\d ().-]{7,}\d)/)?.[1]||'',school:p.school||school,degree:p.degree||degree.split(/\s+in\s+/i)[0],major:p.major||major,year:p.year||edu.match(/\b20\d\d\b/g)?.at(-1)||'',linkedin:getLink(/linkedin\.com/i),github:getLink(/github\.com/i),portfolio:getLink(/^(?!.*(?:linkedin|github)\.com)/i),education:edu,skills:profile.skills.map(x=>x.v).join(', '),experience:profile.projects.map(x=>x.v).join('\n\n'),essay:item(i).essay||'',letter:pairText(i,1),cv:pairText(i,0)}
 }
-function formButton(i){return manualAnswers(i)}
+function formButton(i){
+ return '<details id=manualAnswers ontoggle="refreshManualAnswers()"><summary>Copy answers for manual fields</summary><div></div><button class=soft onclick="show('+i+',3)">Download PDFs</button></details>'
+}
+function refreshManualAnswers(){
+ const panel=dlg.querySelector('#manualAnswers[open]')
+ if(!panel)return
+ const values=formDataFor(currentId)
+ panel.querySelector('div').innerHTML=Object.entries(values).filter(([key,value])=>value).map(([key,value])=>
+  '<label>'+formLabels[key]+'<textarea readonly rows="2" onclick="this.select()">'+esc(value)+'</textarea></label><button class=soft data-field="'+key+'" onclick="copyField(this)">Copy '+formLabels[key]+'</button>'
+ ).join('')
+}
 async function copyField(button){
  const area=button.previousElementSibling.querySelector('textarea')
+ // Another tab may have updated the application since this panel opened.
+ area.value=formDataFor(currentId)[button.dataset.field]||''
+ if(!area.value)return refreshManualAnswers()
  try{await navigator.clipboard.writeText(area.value);button.textContent='Copied'}catch{area.select();button.textContent='Selected · copy manually'}
-}
-function manualAnswers(i){
- const values=formDataFor(i)
- return '<details><summary>Copy answers for manual fields</summary>'+Object.entries(values).filter(([k,v])=>v&&k!=='cv'&&k!=='letter').map(([k,v])=>'<label>'+formLabels[k]+'<textarea readonly rows="2" onclick="this.select()">'+esc(v)+'</textarea></label><button class=soft onclick="copyField(this)">Copy '+formLabels[k]+'</button>').join('')+'<button class=soft onclick="show('+i+',3)">Download PDFs</button></details>'
 }
 function links(i){
  const [,,,,,,,,,apply,source]=data[i]
@@ -675,19 +721,56 @@ async function pdfText(bytes){
   return lines.join('\n')
  }finally{await task.destroy()}
 }
+function resumePhone(header){
+ // Restrict number detection to contact lines. Ignore dates, IDs and project metrics.
+ for(const line of header){
+  for(const part of line.split(/[|•·,;]/)){
+   if(/\b(?:id|roll|enrol+ment|registration|dob|birth|passport|certificate|student no)\b/i.test(part))continue
+   const match=part.match(/(?:^|\s|(?:phone|mobile|tel|contact|cell)\s*:\s*)(\+?[\d(][\d ().-]{6,26}\d)(?=\s|$)/i)
+   if(!match)continue
+   const phone=match[1],digits=phone.replace(/\D/g,'')
+   if(digits.length>15||digits.length<(phone.startsWith('+')?8:10))continue
+   if(/^(?:\d{4}[. -]\d{1,2}[. -]\d{1,2}|\d{1,2}[. -]\d{1,2}[. -]\d{4}|\d{4}\s*-\s*\d{4})\b/.test(phone))continue
+   if(phone.startsWith('+')||part.trim()===phone||/\b(?:phone|mobile|tel|contact|cell)\b|@/i.test(part))return phone
+  }
+ }
+ return ''
+}
+function resumeLinks(lines,headerLength){
+ const links={}
+ for(const [i,line] of lines.entries()){
+  const personal=i<headerLength||/\b(?:portfolio|website|personal site)\s*:/i.test(line)
+  if(!personal&&!/(?:github|linkedin)\.com\//i.test(line))continue
+  for(const word of line.replace(/\b(?:portfolio|website|site|github|linkedin)\s*:\s*/gi,' ').split(/[\s|•·,;]+/)){
+   const token=word.replace(/^[<(]|[.)>]+$/g,'')
+   if(token.length>512||!/^(?:https:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/[^\s\\@]*)?$/i.test(token))continue
+   try{
+    const url=new URL(/^https:\/\//i.test(token)?token:'https://'+token)
+    const host=url.hostname.replace(/^www\./,'')
+    if(host==='github.com'||host==='linkedin.com'){
+     if(host==='github.com'&&/^\/[\w.-]+\/?$/.test(url.pathname))links.github??=token
+     if(host==='linkedin.com'&&/^\/in\/[\w.-]+\/?$/i.test(url.pathname))links.linkedin??=token
+    }else if(personal&&!/(?:github|linkedin)\.com/i.test(token)&&!/^(?:[bm]\.tech|[bm]\.sc|[\w-]+\.js)$/i.test(host)){
+     links.portfolio??=url.href
+    }
+   }catch{}
+  }
+ }
+ return [links.github,links.linkedin,links.portfolio].filter(Boolean)
+}
 function parseResume(raw){
  const lines=raw.normalize('NFKC').replace(/[\u0000\u200b]/g,'').split(/[\r\n]+/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean)
  const text=lines.join('\n')
- if(text.length<35||!/[\p{L}]{3}/u.test(text)||text.length>160000)throw Error('No usable resume text. Try a text-based PDF, DOCX or TXT file.')
- const groups={header:[],edu:[],skills:[],work:[],other:[]}
+ if(text.length<35||!/\p{L}[\p{L}\p{M}]{2}/u.test(text)||text.length>160000)throw Error('No usable resume text. Try a text-based PDF, DOCX or TXT file.')
+ const groups={header:[],edu:[],skills:[],work:[],highlight:[],other:[]}
  let current='header',blocks=[],block=[],hadBullet=false
  const finish=()=>{if(block.length)blocks.push(block);block=[];hadBullet=false}
- const heading=/^(education(?:al (?:background|qualifications))?|academics?|technical skills|skills(?: and tools)?|technologies|tools|languages|programming languages|(?:selected |academic |personal |key |research |relevant )?projects?|(?:(?:research|work|professional|internship|relevant|industry|leadership|volunteer) )?experience[s]?|employment(?: history)?|internships?|achievements|certifications|summary|about me|objective|publications|awards|interests|extracurricular activities|references|coursework|profile)\s*(?:[:|—]\s*(.*)|$)/i
+ const heading=/^(selected result|education(?:al (?:background|qualifications))?|academics?|technical skills|skills(?: and tools)?|technologies|tools|languages|programming languages|(?:selected |academic |personal |key |research |relevant )?projects?|(?:(?:research|work|professional|internship|relevant|industry|leadership|volunteer) )?experiences?(?: (?:and|&) projects)?|employment(?: history)?|internships?|achievements|certifications|summary|about me|objective|publications|awards|interests|extracurricular activities|references|coursework|profile)\s*(?:[:|—]\s*(.*)|$)/i
  for(let line of lines){
   const h=line.match(heading)
   if(h){
    finish()
-   current=/educ|academic(?! project)/i.test(h[1])?'edu':/skill|technolog|tools|languages/i.test(h[1])?'skills':/project|experience|employ|intern/i.test(h[1])?'work':'other'
+   current=/^selected result$/i.test(h[1])?'highlight':/educ|academic(?! project)/i.test(h[1])?'edu':/skill|technolog|tools|languages/i.test(h[1])?'skills':/project|experience|employ|intern/i.test(h[1])?'work':'other'
    line=h[2]?.trim()
    if(!line)continue
   }
@@ -702,17 +785,25 @@ function parseResume(raw){
   }
  }
  finish()
+ // Launchpad moves one project outcome above Education in a tailored CV.
+ // Restore it to that same project on re-import, even across wrapped lines.
+ const result=groups.highlight.join(' ').match(/^(.+) \(.+?\)\s*·\s*(.+)$/u)
+ if(result){
+  const owner=blocks.find(b=>b[0]===result[1])
+  if(owner&&!owner.some(line=>line.replace(/[.!?]$/,'')===result[2].replace(/[.!?]$/,'')))owner.push(result[2])
+  else if(!owner)blocks.push([result[1],result[2]])
+ }
  const header=groups.header.slice(0,8)
- const name=header.map(l=>l.split(/\s*[|•·]\s*|\s+(?=\S+@)/)[0].replace(/^name\s*:\s*/i,'')).find(l=>/^[\p{L}][\p{L}.'’ -]{1,65}$/u.test(l)&&l.split(' ').length<=5&&!/resume|curriculum vitae|engineer|student|developer|university|institute|college|portfolio|linkedin/i.test(l))||''
+ const name=header.map(l=>l.split(/\s*[|•·]\s*|\s+(?=\S+@)/)[0].replace(/^name\s*:\s*/i,'')).find(l=>/^[\p{L}][\p{L}\p{M}.'’ -]{1,65}$/u.test(l)&&l.split(' ').length<=5&&!/resume|curriculum vitae|engineer|student|developer|university|institute|college|portfolio|linkedin/i.test(l))||''
  const email=text.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0]
- const links=text.match(/(?:https?:\/\/)?(?:www\.)?(?:github\.com|linkedin\.com\/in)\/[\w.-]+/gi)||[]
- const contact=[...new Set([email,...links.slice(0,2)].filter(Boolean))].join(' · ')
+ const phone=resumePhone(header)||resumePhone(lines.filter(l=>/^(?:phone|mobile|tel|cell)\s*:/i.test(l)))
+ const contact=[email,...resumeLinks(lines,header.length)].filter(Boolean).join(' · ')
  const edu=(groups.edu.length?groups.edu:lines.filter(s=>/university|college|institute|bachelor|master of|B\.?Tech\b/i.test(s))).slice(0,3).join(' · ').slice(0,320)
  const clean=words(text)
  let skills=groups.skills.map(s=>s.replace(/^[^:]{1,35}:\s*/,'').replace(/^[•-]\s*/,'')).join(', ').split(/[,;|•]/).map(s=>s.trim()).filter(Boolean)
  if(!skills.length)skills=skillNames.filter(k=>contains(clean,k))
  const first=blocks.shift()||[]
- return {name,contact,edu,skills:[...new Set(skills)].join(', ').slice(0,600),project:first[0]||'',action:first[1]||'',result:first.slice(2).join(' '),more:blocks.map(b=>b.join('\n')).join('\n\n').slice(0,10000)}
+ return {name,contact,phone,edu,skills:[...new Set(skills)].join(', ').slice(0,600),project:first[0]||'',action:first[1]||'',result:first.slice(2).join(' '),more:blocks.map(b=>b.join('\n')).join('\n\n').slice(0,10000)}
 }
 function resumeUpload(){
  dlg.innerHTML=`<div class="row between"><h2>Import your resume</h2>${closeBtn}</div>
@@ -745,7 +836,7 @@ async function readResume(file){
   el.textContent=error.name==='PasswordException'?'Unlock the PDF first or paste its text.':'Could not read this file. Try a text-based PDF, DOCX or paste the text below.'
  }finally{if($('#resumeFile'))$('#resumeFile').value=''}
 }
-const importFields=[['name','Full name'],['contact','Email and portfolio links'],['edu','Education'],['skills','Skills'],['project','First project or role'],['action','Main contribution'],['result','Additional work and results'],['more','More roles and projects · separate with blank lines']]
+const importFields=[['name','Full name'],['contact','Email and portfolio links'],['phone','Phone (optional)'],['edu','Education'],['skills','Skills'],['project','First project or role'],['action','Main contribution'],['result','Additional work and results'],['more','More roles and projects · separate with blank lines']]
 function reviewResume(raw){
  let parsed
  try{parsed=parseResume(raw)}catch(e){$('#resumeStatus').textContent=e.message;return}
@@ -753,7 +844,7 @@ function reviewResume(raw){
  dlg.innerHTML=`<div class="row between"><h2>Review your profile</h2>${closeBtn}</div>
  <p>Check names, project boundaries and results. Missing contact and education details keep your existing values. Saving replaces previous project entries.</p>
  <div class=panel><b>Suggested interests</b><p id=resumePreview></p><label><input type=checkbox id=addTopics checked>Add these to my interests and match alerts</label></div>
- ${importFields.map(([k,title])=>'<label>'+title+'<textarea data-field="'+k+'" style="min-height:0" rows="'+(k==='more'?6:k==='name'?1:2)+'">'+esc(parsed[k]||(['name','contact','edu','skills'].includes(k)?S.p[k]:'')||'')+'</textarea></label>').join('')}
+ ${importFields.map(([k,title])=>'<label>'+title+'<textarea data-field="'+k+'" style="min-height:0" rows="'+(k==='more'?6:k==='name'||k==='phone'?1:2)+'">'+esc(parsed[k]||(['name','contact','phone','edu','skills'].includes(k)?S.p[k]:'')||'')+'</textarea></label>').join('')}
  <div class="row wrap"><button class=primary onclick="commitResume()">Save & find matches</button><button onclick="resumeUpload()">Choose another file</button></div><small>Profile text is saved in this browser. Only interest tags and saved reminder selections go to the local helper.</small>`
  const refresh=()=>$('#resumePreview').textContent=signals(reviewFields()).map(x=>x.tag).join(' · ')||'No familiar topics yet. Add your interests in Discover.'
  dlg.querySelectorAll('[data-field]').forEach(el=>el.oninput=refresh)
@@ -1148,7 +1239,7 @@ function render(){
  ids.sort((a,b)=>order==='Soonest deadline'?deadline(a)-deadline(b):order==='Lowest fee'?(data[a][4]??Infinity)-(data[b][4]??Infinity):order==='Latest additions'?b-a:page?deadline(a)-deadline(b):(fits[b].score+score(b))-(fits[a].score+score(a))||ranks.get(a)-ranks.get(b))
  if(showFeature&&!q&&!S.tags.length&&!page&&!order&&type===-1&&!region&&!loc&&!contactsOnly&&!freeOnly&&ids[0]===0&&ids.length>5)ids.splice(5,0,ids.shift())
  const select=(key,arr,val)=>'<select class="'+(val?'selected':'')+'" aria-label="'+arr[0]+'" onchange="'+key+'=this.value;limit=24;render()">'+arr.map((x,i)=>'<option value="'+(i?esc(x):'')+'" '+(val===x?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>'
- $('#listTitle').innerHTML=[S.tags.length||S.rankProfile?'Your matches':'The directory','Saved opportunities','My applications'][page]+' <small aria-live="polite">'+ids.length+' listings</small>'
+ $('#listTitle').innerHTML=[S.tags.length||S.rankProfile?'Your matches':'The directory','Saved opportunities','My applications'][page]+' <small aria-live="polite">'+ids.length+(ids.length===1?' listing':' listings')+'</small>'
  $('#types').innerHTML=['All',...types.map(t=>t+'s')].map((x,i)=>'<button aria-pressed="'+(type===i-1)+'" class="'+(type===i-1?'on':'')+'" onclick="chooseType('+(i-1)+')">'+x+'</button>').join('')
  $('#toolbar').innerHTML='<select aria-label="Region" class="'+(region?'selected':'')+'" onchange="limit=24;chooseArea(+this.value)">'+areas.map((a,j)=>'<option value="'+j+'" '+(a===region?'selected':'')+'>'+esc(a==='Asia'?'Rest of Asia':a||'All regions')+' ('+(a?counts[a]||0:allCount)+')</option>').join('')+'</select>'+select('loc',['All locations',...options],loc)+select('order',[page?'Deadline order':'Recommended','Soonest deadline','Latest additions','Lowest fee'],order)+'<button aria-pressed="'+freeOnly+'" onclick="freeOnly=!freeOnly;limit=24;render()">Free to apply</button>'
  $('#cards').innerHTML=ids.slice(0,limit).map((i,index)=>{
@@ -1293,8 +1384,8 @@ function preparePair(i){
 function pairText(i,k){const z=preparePair(i);return z.edits[k]??z.generated[k]}
 function editPair(i,k){
  const z=preparePair(i)
- z.edits[k]=$('#pairEditor').value;z.stale[k]=false;persist()
- $('#pairState').textContent='Edited · saved on this device'
+ z.edits[k]=$('#pairEditor').value;z.stale[k]=false
+ $('#pairState').textContent=persist()?'Edited · saved on this device':'Unsaved · download your edits before closing'
 }
 function rebuildPair(i,k){
  const z=preparePair(i)
@@ -1349,8 +1440,47 @@ async function buildDoc(text,k,title){
  const opts={subset:true,features:{liga:false,clig:false}}
  const [normal,strong]=await Promise.all([pdf.embedFont(regular,opts),pdf.embedFont(bold,opts)])
  const chars=new Set(normal.getCharacterSet())
- const unsupported=Array.from(new Set([...text.normalize('NFC')].filter(c=>!chars.has(c.codePointAt(0))&&!/\s/.test(c))))
- if(unsupported.length)throw Error('The PDF font cannot display '+unsupported.slice(0,8).join(' ')+'. Replace these characters or use the text export.')
+ // Shape scripts missing from Lato with the browser's installed fonts.
+ // Only affected lines use a high-resolution image. Keep their text searchable.
+ const native=line=>Array.from(line).some(c=>!chars.has(c.codePointAt(0))&&!/\s/.test(c))
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),scale=4
+ const family=(font,size)=>(font===strong?'bold ':'')+size*scale+'px system-ui, sans-serif'
+ function measure(value,font,size){
+  if(!native(value))return font.widthOfTextAtSize(value,size)
+  ctx.font=family(font,size)
+  return ctx.measureText(value).width/scale
+ }
+ async function drawNative(line,x,y,size,font,color){
+  const face=family(font,size)
+  ctx.font=face
+  const metrics=ctx.measureText(line),w=metrics.width/scale
+  if(!w)return
+  const border=scale*2,asc=Math.ceil(metrics.actualBoundingBoxAscent)+border
+  const left=border+Math.ceil(Math.max(0,metrics.actualBoundingBoxLeft))
+  canvas.width=left+Math.ceil(Math.max(metrics.width,metrics.actualBoundingBoxRight))+border
+  canvas.height=asc+Math.ceil(metrics.actualBoundingBoxDescent)+border
+  ctx.font=face;ctx.fillStyle='rgb('+[color.red,color.green,color.blue].map(v=>Math.round(v*255)).join(',')+')'
+  ctx.fillText(line,left,asc)
+  const image=await pdf.embedPng(canvas.toDataURL('image/png'))
+  page.drawImage(image,{x:x-left/scale,y:y-(canvas.height-asc)/scale,width:canvas.width/scale,height:canvas.height/scale})
+  // Each invisible text code maps to its original Unicode via a PDF ToUnicode CMap.
+  // Use a line-local encoding so even mixed alphabets survive copy and extraction.
+  const letters=Array.from(line),context=pdf.context
+  const hex=i=>i.toString(16).padStart(2,'0')
+  const blank=context.register(context.flateStream('1000 0 d0'))
+  for(let start=0;start<letters.length;start+=96){
+   const part=letters.slice(start,start+96),n=part.length
+   const codes=part.map((_,i)=>hex(i+1))
+   const pairs=part.map((c,i)=>'<'+codes[i]+'> <'+lib.PDFHexString.fromText(c).asString().slice(4)+'>').join('\n')
+   const map='/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Launchpad def /CMapType 2 def 1 begincodespacerange <01> <60> endcodespacerange '+n+' beginbfchar\n'+pairs+'\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end'
+   const fontRef=context.register(context.obj({Type:'Font',Subtype:'Type3',FontBBox:[0,-200,1000,800],FontMatrix:[.001,0,0,.001,0,0],
+    FirstChar:1,LastChar:n,Widths:part.map(()=>1000),Encoding:{Type:'Encoding',Differences:[1,...part.map(()=>'blank')]},
+    CharProcs:{blank},Resources:{},ToUnicode:context.register(context.flateStream(map))}))
+   const key=page.node.newFontDictionary('Native',fontRef)
+   const step=w/letters.length
+   page.pushOperators(lib.beginText(),lib.setFontAndSize(key,size),lib.setTextMatrix(step/size,0,0,1,x+start*step,y),lib.showText(lib.PDFHexString.of(codes.join(''))),lib.endText())
+  }
+ }
  pdf.setTitle(docKinds[k]+' — '+title);pdf.setCreator('Launchpad')
  const W=595.28,H=841.89,L=52,width=W-L*2
  const ink=lib.rgb(.09,.13,.2),accent=lib.rgb(.17,.24,.54),muted=lib.rgb(.27,.32,.4)
@@ -1364,11 +1494,12 @@ async function buildDoc(text,k,title){
   const result=[];let part=''
   for(const word of line.split(/\s+/)){
    const next=part?part+' '+word:word
-   if(font.widthOfTextAtSize(next,size)<=max){part=next;continue}
+   if(measure(next,font,size)<=max){part=next;continue}
    if(part)result.push(part)
    part=''
-   for(const c of word){
-    if(font.widthOfTextAtSize(part+c,size)>max){result.push(part);part=''}
+   const units=native(word)&&typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(word),s=>s.segment):word
+   for(const c of units){
+    if(part&&measure(part+c,font,size)>max){result.push(part);part=''}
     part+=c
    }
   }
@@ -1399,7 +1530,9 @@ async function buildDoc(text,k,title){
   for(const [j,part] of parts.entries()){
    room(leading)
    if(bullet&&!j)page.drawText('•',{x:L+1,y,size:10,font:normal,color:accent})
-   page.drawText(part,{x:L+pad,y,size,font,color:subject||heading?accent:contact?muted:ink})
+   const color=subject||heading?accent:contact?muted:ink
+   if(native(part))await drawNative(part,L+pad,y,size,font,color)
+   else page.drawText(part,{x:L+pad,y,size,font,color})
    y-=leading
   }
   if(heading)y-=7
@@ -1446,9 +1579,12 @@ async function exportPair(i,k){
  finally{buttons.forEach(b=>b.disabled=false)}
 }
 
-function save(i){let r=record(i);r.saved=!r.saved;if(!r.saved)r.lead=0;render();if(dlg.open&&currentId===i)show(i,tab);$('#notice').textContent=r.saved?'Added to Saved':'Removed from Saved';clearTimeout(timer);timer=setTimeout(()=>$('#notice').textContent='',2000)}
+function save(i){
+ const r=record(i)
+ if(r.saved&&r.lead&&!confirm('Remove “'+data[i][0]+'” from Saved and turn off its Launchpad reminder? '+(active(i)?'Your application and progress will stay in My applications. ':'')+'Any calendar alarm you imported will stay on your calendar.'))return
+ r.saved=!r.saved;if(!r.saved)r.lead=0;render();if(dlg.open&&currentId===i)show(i,tab);$('#notice').textContent=r.saved?'Added to Saved':'Removed from Saved';clearTimeout(timer);timer=setTimeout(()=>$('#notice').textContent='',2000)}
 const closeBtn='<button aria-label="Close" onclick="dlg.close()">'+icon('close')+'</button>'
-const fields=(obj,list)=>list.map(([k,label,ph,large])=>'<label>'+label+(large?'<textarea':'<input')+' placeholder="'+ph+'" oninput="'+obj+'.'+k+'=this.value;persist()" '+(large?'>'+esc((obj==='S.p'?S.p:item(currentId))[k])+'</textarea>':'value="'+esc((obj==='S.p'?S.p:item(currentId))[k])+'">')+'</label>').join('')
+const fields=(obj,list)=>list.map(([k,label,ph,large])=>'<label>'+label+(large?'<textarea':'<input')+' placeholder="'+ph+'" oninput="'+obj+'.'+k+'=this.value;persist();refreshManualAnswers()" '+(large?'>'+esc((obj==='S.p'?S.p:item(currentId))[k])+'</textarea>':'value="'+esc((obj==='S.p'?S.p:item(currentId))[k])+'">')+'</label>').join('')
 const personal=()=>fields('S.p',[['name','Full name','Your name'],['contact','Contact and portfolio','Email · GitHub · website'],['phone','Phone (optional)','Include country code'],['edu','Education','Degree, college, graduation year'],['school','University for forms','Optional override'],['degree','Degree for forms','Optional override'],['major','Field of study for forms','Optional override'],['year','Graduation year for forms','Optional override'],['skills','Skills','Separate with commas'],['project','Project or experience','Project name and your role'],['action','What did you do?','I built …'],['result','What changed?','Describe a measurable result or lesson'],['more','Additional experience and projects','Separate entries with a blank line',true]])
 function profile(){dlg.innerHTML='<div class="row between"><h2>Student profile</h2>'+closeBtn+'</div><p>Shared across drafts. This browser stores your information locally in plain text. Avoid entering personal details on shared devices.</p><button class=uploadBtn aria-label="Upload resume" onclick="resumeUpload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden=true><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Upload resume</button><div class=profileChoice><label><input type=checkbox '+(S.rankProfile?'checked':'')+' onchange="S.rankProfile=this.checked;render()">Rank by my profile</label>'+(previousProfile?'<button onclick="restoreProfile()">Undo resume import</button>':'')+'</div>'+personal()+'<button class=primary onclick="dlg.close();render()">Done</button>';dlg.showModal()}
 function start(){let r=record(currentId);r.saved=true;r.checks??=r.pausedChecks??Array(6).fill(false);delete r.pausedChecks;render();show(currentId,1)}
@@ -1529,7 +1665,7 @@ if(t===1&&!active(i))t=0
 currentId=i;tab=t;let r=record(i),[title,org,k,place,cost,,tags,goal,req]=data[i]
 dlg.innerHTML=`<div class="row between"><span class="kind k${k}">${types[k]}</span>${closeBtn}</div><h2>${esc(title)}</h2><p>${esc(org)} · ${esc(place)} · ${esc(fee(i))} · ${esc(date(i))}</p>${t<3?links(i)+formButton(i):''}${t<3&&contactFor(i)?'<div class=panel><b>'+esc(contactFor(i).name)+'</b><p>'+esc(contactFor(i).scope)+'</p><div class="row wrap"><span>'+esc(contactFor(i).email)+'</span><button class=soft onclick="outreach(currentId)">Write email</button></div></div>':''}<small>${statusText(i)} · Confirm details at the source.</small>${t<3?historyOf(i):''}<small></small><div class=tabs>${['Details','Checklist','Essay','Resume','Cover letter'].map((x,j)=>'<button class="'+(t===j?'on':'')+'" onclick="'+(j&&j<3&&!active(i)?'start();':'')+'show(currentId,'+j+')">'+x+'</button>').join('')}</div>`+
 (t===0?`<h3>${esc(goal)}.</h3><p>${esc(req)} ${dayOnly(i)&&data[i][10].includes('www.grc.org')?'Requires a science or engineering bachelor’s degree or equivalent. Places may fill early. No cutoff time published. Calendar uses an all-day event.':''}</p><p>Topics · ${esc(tags)}</p><div class=panel><b>Deadline reminder</b><p>Choose a lead time and export an alarm, or sync reminders in Cloud & alerts. Synced deadlines are checked hourly.${dayOnly(i)?' No cutoff time is listed. Reminders use 00:00 UTC on the selected day. Launchpad marks this listing closed at the end of the deadline day in UTC.':''}</p><p class=helperStatus>${esc(bridgeState)}</p><div class="row wrap"><select aria-label="Reminder" onchange="setReminder(currentId,+this.value)"><option value=0>Off</option>${[1,3,7,14].map(n=>'<option value='+n+(r.lead===n?' selected':'')+' '+(reminderTime(i,n)<=Date.now()?'disabled':'')+'>'+n+(n===1?' day':' days')+' before</option>').join('')}</select>${r.lead&&reminderTime(i,r.lead)>Date.now()?'<button onclick="calendar()">Export .ics</button>':''}</div>${r.lead?reminder(i):''}</div><button class=primary onclick="start()">${active(i)?'Open checklist':'Start application'} ${icon('arrow')}</button><small>Open the checklist to track progress. Drafts stay in this browser.</small>`:
-t>=3?documentsPanel(i,t-3):t===1?`<button class=soft onclick="show(currentId,3)">Review resume &amp; cover letter</button><p>${esc(req)} · ${esc(fee(i))}</p>${steps.map((x,j)=>'<label><input type=checkbox data-step onchange="check('+j+',this.checked)">'+x+'</label>').join('')}<div class=panel data-check-status></div>${fields('record(currentId)',[['notes','Application notes','Links, questions or confirmation number',true]])}<button onclick="download('application', [title,org,date(currentId),r.notes,r.essay,pairText(currentId,0),pairText(currentId,1)].filter(Boolean).join('\\n\\n'))">Export application notes & drafts</button>`:
+t>=3?documentsPanel(i,t-3):t===1?`<button class=soft onclick="show(currentId,3)">Review resume &amp; cover letter</button><p>${esc(req)} · ${esc(fee(i))}</p>${steps.map((x,j)=>'<label><input type=checkbox data-step onchange="check('+j+',this.checked)">'+x+'</label>').join('')}<div class=panel data-check-status></div>${fields('record(currentId)',[['notes','Application notes','Links, questions or confirmation number',true]])}<button onclick="exportApplication(currentId)">Export application notes & drafts</button>`:
 `<p>${t===2?'Optional practice prompt — Why '+esc(org)+'? Describe a project that prepared you to '+esc((goal[0]||'').toLowerCase()+goal.slice(1))+'. Aim for 150–250 words.':'Prioritize evidence relevant to '+esc(tags)+'. Only include skills you have used.'}</p><details ${r[t===2?'essay':'resume']?'':'open'}><summary>Shared student profile · edit</summary>${personal()}</details>${t===2?fields('record(currentId)',[['why','Why does this matter to you?','I became interested when …'],['give','What would you contribute?','I would bring …']]):''}<button class=soft onclick="draft()">Create ${t===2?'essay':'resume'} draft</button><div class=writing></div><label>Editable draft · autosaved locally<textarea style="height:220px" id=editor oninput="updateDraft()">${esc(r[t===2?'essay':'resume'])}</textarea></label><div class="row between"><small id=count></small><button class=primary onclick="download(tab===2?'essay':'resume',$('#editor').value)">Export .txt</button></div><small>Replace bracketed prompts and check every claim before use.</small>`)
 if(!dlg.open)dlg.showModal()
 else dlg.querySelector('.tabs .on')?.focus({preventScroll:true})
@@ -1537,7 +1673,11 @@ dlg.scrollTop=0
 if(t===1)syncChecklist()
 if(t===2)updateDraft()
 }
-function updateDraft(){let v=$('#editor').value;record(currentId)[tab===2?'essay':'resume']=v;$('#count').textContent=(v.match(/\S+/g)||[]).length+' words';persist()}
+function exportApplication(i){
+ const [title,org]=data[i],r=item(i)
+ download('application',[title,org,date(i),r.notes,r.essay,pairText(i,0),pairText(i,1)].filter(Boolean).join('\n\n'))
+}
+function updateDraft(){let v=$('#editor').value;record(currentId)[tab===2?'essay':'resume']=v;$('#count').textContent=(v.match(/\S+/g)||[]).length+' words'+(persist()?'':' · not saved, export before closing');refreshManualAnswers()}
 function draft(){
 let e=$('#editor');if(e.value.trim()&&!confirm('Replace this draft with a new version?'))return
 const [project,action,...results]=bestExperience(currentId,contactFor(currentId)).split('\n');let p={...S.p,project,action,result:results.join(' ')},r=item(currentId),[title,org,k,,, ,tags,goal]=data[currentId],task=(goal[0]||'').toLowerCase()+goal.slice(1),skills=(p.skills||'[Relevant skills]').split(',').map(s=>s.trim()).sort((a,b)=>Number(tags.toLowerCase().includes(b.toLowerCase()))-Number(tags.toLowerCase().includes(a.toLowerCase()))).join(', '),sentence=s=>s.trim().replace(/([^.!?])$/,'$1.')
@@ -1624,7 +1764,8 @@ window.addEventListener('storage',e=>{
  if(e.key==='launchpadReal1'&&e.newValue===null){window.syncWatch=undefined;S={p:{},items:{},tags:[],base:Date.now()};dlg.close();location.reload();return}
  // render() persists state. Ignore queued events superseded by a newer edit.
  if(e.key==='launchpadReal1'&&e.newValue&&e.newValue===localStorage.launchpadReal1){
- const next=JSON.parse(e.newValue)
+ let next
+ try{next=restoreWorkspace(e.newValue)}catch{return}
  if(next.base===S.base){S=next;interests();render();refreshAlertUI();syncChecklist()}
  }
 })

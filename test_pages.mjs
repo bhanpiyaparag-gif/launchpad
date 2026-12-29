@@ -22,7 +22,7 @@ const b={
 const browser=await chromium.launch({channel:'chrome'})
 const clock=Date.now
 Date.now=()=>Date.parse('2026-12-26T09:00:00Z')
-async function open(){
+async function open(storageCase){
  const p=await browser.newPage({viewport:{width:390,height:844}})
  p.setDefaultTimeout(5500)
  await p.clock.setFixedTime(new Date(Date.now()))
@@ -42,6 +42,15 @@ async function open(){
   if(res.status===409)conflicts++
   return r.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:Buffer.from(await res.arrayBuffer())})
  })
+ if(storageCase)await p.addInitScript(mode=>{
+  if(mode==='denied'){
+   Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Unavailable','SecurityError')}})
+  }else{
+   localStorage.setItem('launchpad-sync-v1','{broken')
+   localStorage.setItem('launchpad-directory-v1','{"entries":[]}')
+   localStorage.setItem('launchpadReal1',JSON.stringify({p:{name:'Kiran'},items:null,tags:null}))
+  }
+ },storageCase)
  await p.goto(pages)
  await p.waitForSelector('article')
  return p
@@ -59,6 +68,19 @@ async function link(p){
 const backup=()=>objects.get('backup/student')?.data||'{}'
 const wait=async fn=>{for(let i=0;i<75;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100))}throw Error('Timed out waiting for '+fn.toString())}
 try{
+ for(const mode of ['denied','damaged']){
+  const guest=await open(mode)
+  assert.equal(await guest.locator('article').count(),24)
+  await btn(guest,'Cloud & alerts').click()
+  if(mode==='denied'){
+   await guest.getByText(/Allow site storage and reload/).waitFor()
+   assert.ok(await guest.locator('#storageWarning').isVisible())
+  }else{
+   await btn(guest,'Connect cloud').waitFor()
+   assert.equal(await guest.evaluate(()=>S.p.name),'Kiran')
+  }
+  await guest.close()
+ }
  const p=await open()
  await p.evaluate(()=>{S.p.name='Sample student';record(0).saved=true;record(0).lead=3;render()})
  assert.equal(objects.size,0)

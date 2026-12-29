@@ -33,6 +33,8 @@ for(const cloud of [false]){
  let [d]=await Promise.all([p.waitForEvent('download',{timeout:9000}),click(s)])
  let f=path.join(out,name);await d.saveAs(f);return f
  }
+ // Inspect the requested copy text without modifying the user's clipboard.
+ await p.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.lastCopy=text}}}))
  await p.clock.setFixedTime(new Date('2026-12-26T09:00:00Z'));await p.goto('https://launchpad.invalid/')
  await p.waitForSelector('article');if(cloud)await p.waitForFunction(()=>imported)
  assert.equal(await p.locator('article').count(),24)
@@ -80,13 +82,31 @@ for(const cloud of [false]){
  await p.locator('.entrytitle').first().click()
  await click('Essay');await click('Create essay draft')
  assert((await p.inputValue('#editor')).includes('CERN'))
+ const copyAnswer=async name=>{
+  await click('Copy '+name)
+  return p.evaluate(()=>window.lastCopy)
+ }
+ const manual=p.getByText('Copy answers for manual fields',{exact:true})
+ await manual.click()
+ assert.equal(await copyAnswer('Essay'),await p.inputValue('#editor'))
+ await p.fill('[placeholder="Your name"]','Test Student Updated')
+ assert.equal(await copyAnswer('Full name'),'Test Student Updated')
+ assert((await copyAnswer('Resume')).includes('Test Student Updated'))
+ assert((await copyAnswer('Cover letter')).includes('Test Student Updated'))
+ await p.fill('#editor','')
+ assert.equal(await button('Copy Essay').count(),0)
  await p.fill('#editor','A draft I edited myself.')
+ assert.equal(await copyAnswer('Essay'),'A draft I edited myself.')
  await click('Resume')
  assert((await p.inputValue('#pairEditor')).includes('Test Student'))
+ const editedResume=(await p.inputValue('#pairEditor'))+'\nPersonal resume edit.'
+ await p.fill('#pairEditor',editedResume)
  let cv=await file('Download resume PDF','resume.pdf')
  assert((await PDFDocument.load(fs.readFileSync(cv))).getPageCount()>0)
  await click('Cover letter')
  assert((await p.inputValue('#pairEditor')).includes('CERN'))
+ const editedLetter=(await p.inputValue('#pairEditor'))+'\nPersonal cover letter edit.'
+ await p.fill('#pairEditor',editedLetter)
  let letter=await file('Download cover letter PDF','cover.pdf')
  assert((await PDFDocument.load(fs.readFileSync(letter))).getPageCount()>0)
  let zip=await file('Both PDFs (.zip)','both.zip')
@@ -104,6 +124,13 @@ for(const cloud of [false]){
  await click('Applications');await p.locator('.entrytitle').first().click()
  assert.equal(await p.inputValue('dialog textarea:not([readonly])'),'QA note xyz')
  assert(await p.locator('dialog input[type=checkbox]').first().isChecked())
+ await manual.click()
+ assert.equal(await copyAnswer('Resume'),editedResume)
+ assert.equal(await copyAnswer('Cover letter'),editedLetter)
+ const application=fs.readFileSync(await file('Export application notes & drafts','application.txt'),'utf8')
+ for(const text of [await p.locator('dialog h2').innerText(),'QA note xyz','A draft I edited myself.',editedResume,editedLetter]){
+  assert(application.includes(text),'Missing application data: '+text.slice(0,35))
+ }
  await click('Essay');await p.locator('.writing summary').waitFor();assert.equal(await p.inputValue('#editor'),'A draft I edited myself.')
  await close()
  const remove=p.getByRole('button',{name:/^Remove .* from My applications$/i})

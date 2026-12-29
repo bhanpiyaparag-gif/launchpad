@@ -264,11 +264,25 @@ window.openCloud=()=>{
 }
 // GitHub Pages runs the app, service worker and AI locally. Only the optional
 // account service lives on the Site. Its login cookies never cross origins.
-if(onPages)startPagesCloud()
+if(onPages&&unreadableWorkspace){
+ bridgeState='Temporary session · Allow site storage to use cloud sync.'
+ window.openCloud=()=>{
+  dlg.innerHTML='<div class="row between"><h2>Cloud &amp; alerts</h2>'+closeBtn+'</div><p>Launchpad cannot read this browser’s saved data. Allow site storage and reload to reconnect. Export any drafts first.</p>'
+  if(!dlg.open)dlg.showModal()
+ }
+ localDeadlines()
+ setInterval(localDeadlines,60000)
+}else if(onPages)startPagesCloud()
 function startPagesCloud(){
  const storage=localStorage
  const deviceKey='launchpad-device-v1',syncKey='launchpad-sync-v1',feedKey='launchpad-directory-v1'
- let device=storage.getItem(deviceKey)||'',snapshot=JSON.parse(storage.getItem(syncKey)||'null')
+ function readSync(raw){
+  try{
+   const value=JSON.parse(raw||'null')
+   return value&&typeof value==='object'&&Number.isSafeInteger(value.base)&&typeof value.dirty==='boolean'?value:null
+  }catch{return null}
+ }
+ let device=storage.getItem(deviceKey)||'',snapshot=readSync(storage.getItem(syncKey))
  let server=null,ready=false,paused=false,conflict=false,busy=false,scheduled=0,notice='',status='',last=JSON.stringify(S),pending=null
  let redraw=()=>{},cloudRoot=null
  const button=document.querySelector('button[onclick="openCloud()"]')
@@ -311,8 +325,13 @@ function startPagesCloud(){
  }
  try{
   const cache=storage.getItem(feedKey)
-  if(cache){feed=JSON.parse(cache);data=listings(feed);render()}
- }catch{storage.removeItem(feedKey)}
+  if(cache){
+   const next=JSON.parse(cache)
+   if(!Array.isArray(next?.entries)||!next.entries.length||!next.entries.every(e=>Array.isArray(e?.row)&&e.row.length>=11))throw Error('Invalid directory')
+   const rows=listings(next)
+   feed=next;data=rows;render()
+  }
+ }catch{feed=original;data=listings(original);storage.removeItem(feedKey);render()}
  function forget(){
   device='';snapshot=null;ready=false;enabled=false;conflict=false;paused=false
   clearTimeout(scheduled)
@@ -456,7 +475,9 @@ function startPagesCloud(){
  window.addEventListener('storage',e=>{
   if(e.key===deviceKey&&e.newValue!==device){device='';ready=false;location.reload()}
   if(e.key===syncKey&&e.newValue){
-   snapshot=JSON.parse(e.newValue)
+   const next=readSync(e.newValue)
+   if(!next)return
+   snapshot=next
    if(!snapshot.dirty)last=current()
   }
  })
