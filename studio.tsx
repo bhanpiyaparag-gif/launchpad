@@ -224,6 +224,8 @@ async function subscribe(){
  const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:me.key})
  await api('push',sub.toJSON())
 }
+// The existing cloud API accepts only the original profile and application fields.
+function cloudWorkspace({preferences,...workspace}){return workspace}
 function Cloud(){
  const [note,msg]=useState('Checking connection…'),[user,update]=useState(null),[busy,lock]=useState(false)
  async function run(fn){
@@ -239,8 +241,8 @@ function Cloud(){
  {user?.signed&&<><strong>{user.email||'Signed in'}</strong>
  <h3>My workspace</h3>
  <p>Save a snapshot of your profile, notes, interests, applications and drafts. Restore it on another device before editing. Snapshots replace earlier copies.</p>
- <button className="primary" disabled={busy} onClick={()=>{if(!user.backup||confirm('Replace your previous cloud copy?'))run(async()=>{await api('backup',S);return 'Saved a private snapshot.'})}}>Save cloud copy</button>
- <button disabled={busy||!user.backup} onClick={()=>{if(confirm('Replace this browser’s workspace with your saved copy?'))run(async()=>{const v=await api('backup');if(!v?.p)throw Error('No backup found.');S=v;persist();interests();render();return 'Restored your workspace.'})}}>Restore copy</button>
+ <button className="primary" disabled={busy} onClick={()=>{if(!user.backup||confirm('Replace your previous cloud copy?'))run(async()=>{await api('backup',cloudWorkspace(S));return 'Saved a private snapshot.'})}}>Save cloud copy</button>
+ <button disabled={busy||!user.backup} onClick={()=>{if(confirm('Replace this browser’s workspace with your saved copy?'))run(async()=>{const v=await api('backup');if(!v?.p)throw Error('No backup found.');S={...v,preferences:S.preferences};persist();interests();render();return 'Restored your workspace.'})}}>Restore copy</button>
  <h3>Deadlines and new matches</h3>
  <p>Sync topic tags, saved listing IDs and reminder settings from this device. Listings refresh every four days. Synced reminders run hourly from the latest saved dates, even with this page closed. Select a lead time for each listing. Enable push or subscribe to your calendar for alerts outside the app.</p>
  <p><strong>{Object.values(preferences().saved).filter(Boolean).length} reminders enabled on this device</strong></p>
@@ -358,7 +360,7 @@ function startPagesCloud(){
  }
  function applyWorkspace(value){
   if(!value?.p||!value.items)throw Error('Cloud copy unavailable.')
-  const raw=JSON.stringify(value)
+  const raw=JSON.stringify({...value,preferences:S.preferences})
   storage.setItem('launchpadReal1',raw)
   S=JSON.parse(raw);remember(server.rev);conflict=false;enabled=true;ready=true
   refreshWorkspace()
@@ -389,7 +391,7 @@ function startPagesCloud(){
  async function save(replace=false){
   if(!device||!server||conflict&&!replace)return
   if(!replace&&current()===last&&!snapshot?.dirty)return
-  const raw=current(),value=JSON.parse(raw)
+  const raw=current(),value=cloudWorkspace(JSON.parse(raw))
   const refs=Object.fromEntries(Object.keys(value.items).map(i=>[i,String(feed.entries[i]?.ref)]))
   setStatus('Saving changes…')
   const result=await request('save',{workspace:value,refs,rev:replace?server.rev:snapshot.rev},true)
@@ -431,7 +433,7 @@ function startPagesCloud(){
    return
   }
   if(first||remoteChanged){
-   if(server.workspace&&((!dirty&&(!first||!hasWork()))||JSON.stringify(server.workspace)===current())){
+   if(server.workspace&&((!dirty&&(!first||!hasWork()))||JSON.stringify(server.workspace)===JSON.stringify(cloudWorkspace(S)))){
     return useRemote()
    }
    if(!server.workspace&&first&&!state.watch){await save(true);return}
