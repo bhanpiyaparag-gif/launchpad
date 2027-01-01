@@ -1,4 +1,15 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Launchpad • Opportunity explorer</title>
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Launchpad • Student internships, events and conferences</title>
+<meta name="description" content="Find internships, events and conferences for students. Compare deadlines and fees, save opportunities and prepare applications in one place.">
+<link rel="canonical" href="https://bhanpiyaparag-gif.github.io/launchpad/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Launchpad">
+<meta property="og:url" content="https://bhanpiyaparag-gif.github.io/launchpad/">
+<meta property="og:title" content="Launchpad • Student internships, events and conferences">
+<meta property="og:description" content="Find opportunities, compare deadlines and fees, and prepare applications in one place.">
+<meta property="og:image" content="https://bhanpiyaparag-gif.github.io/launchpad/icon-512.png">
+<meta property="og:image:alt" content="Launchpad">
+<meta name="twitter:card" content="summary">
+<meta name=referrer content=no-referrer>
 <!-- Record ordinary GitHub Pages visits only. Keep sign-in codes and local files out of analytics. -->
 <script>
 if(location.origin==='https://bhanpiyaparag-gif.github.io' && /^\/launchpad\/(index\.html)?$/.test(location.pathname)
@@ -520,6 +531,75 @@ async function copyField(button){
  area.value=formDataFor(currentId)[button.dataset.field]||''
  if(!area.value)return refreshManualAnswers()
  try{await navigator.clipboard.writeText(area.value);button.textContent='Copied'}catch{area.select();button.textContent='Selected · copy manually'}
+}
+// References survive title changes and feed reordering. The suffix distinguishes
+// references that differ only by punctuation or case. Mirrored in opportunities.mjs.
+function opportunitySlug(ref){
+ const key=String(ref)
+ let hash=2166136261
+ for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619)
+ const label=key.toLowerCase().replace(/^https?:\/\//,'').split('?')[0].replace(/[^a-z0-9]+/g,'-').slice(0,54).replace(/^-|-$/g,'')
+ return (label||'listing')+'-'+(hash>>>0).toString(36)
+}
+// Only share the public listing. Local file names, query strings, connection
+// codes, filters and application data must never be part of its address.
+const launchpadHome=$('link[rel=canonical]').href
+function opportunityURL(i){
+ return launchpadHome+'opportunities/'+opportunitySlug(feed.entries[i].ref)+'/'
+}
+function shareDeadline(i){
+ const label=feed.entries[i].paper?'Abstract or paper deadline':/Speaker call/.test(data[i][1])?'Speaker proposal deadline':'Deadline'
+ return label+' · '+date(i)+(dayOnly(i)?' (time unspecified)':'')
+}
+function openSharedOpportunity(){
+ const query=new URLSearchParams(location.search),fragment=new URLSearchParams(location.hash.slice(1))
+ if([query,fragment].some(p=>p.has('connect')||p.has('account')))return false
+ const path=location.pathname.match(/\/opportunities\/([a-z0-9-]+)(?:\/(?:index\.html)?)?$/)
+ const id=path?.[1]??query.get('opportunity')??fragment.get('opportunity')
+ if(id==null)return false
+ const home=path?location.pathname.slice(0,path.index+1):location.pathname
+ const valid=/^[a-z0-9-]{1,62}$/.test(id)
+ const find=()=>valid?feed.entries.findIndex(e=>opportunitySlug(e.ref)===id):-1
+ const replace=url=>{try{history.replaceState(history.state,'',url)}catch{}}
+ if(path)replace(home+'?opportunity='+id)
+ function display(){
+  const i=find(),title=document.title,canonical=$('link[rel=canonical]')
+  const meta=[$('meta[name=description]'),$('meta[property="og:description"]'),$('meta[property="og:title"]'),$('meta[property="og:url"]')]
+  const previous=meta.map(el=>el.content)
+  let robots
+  if(i<0||feed.entries[i].error||deadline(i)<=Date.now()){
+   const closed=i>=0&&deadline(i)<=Date.now(),source=i>=0&&data[i][10]
+   const message=closed?'The deadline has passed.':i<0?'This listing is no longer available.':'We could not confirm whether this listing is still open.'
+   robots=document.createElement('meta')
+   robots.name='robots';robots.content='noindex,follow';document.head.append(robots)
+   document.title=message+' | Launchpad'
+   dlg.innerHTML='<div class="row between"><span>Launchpad</span>'+closeBtn+'</div><h2>'+esc(i<0?'Opportunity unavailable':data[i][0])+'</h2>'+
+    (i<0?'':'<p>'+esc(data[i][1])+' · '+esc(shareDeadline(i))+'</p>')+'<p>'+message+'</p><div class="row wrap"><button class=primary onclick="dlg.close();navigate(0)">Browse open listings</button>'+
+    (source?'<a target=_blank rel="noopener noreferrer" href="'+esc(source)+'">View source ↗</a>':'')+'</div>'
+   dlg.showModal()
+  }else{
+   document.title=data[i][0]+' · '+data[i][1]+' | Launchpad'
+   canonical.href=meta[3].content=opportunityURL(i)
+   meta[0].content=meta[1].content=data[i][1]+' · '+data[i][3]+' · '+shareDeadline(i)
+   meta[2].content=document.title
+   show(i,0)
+  }
+  dlg.addEventListener('close',()=>{
+   document.title=title;canonical.href=launchpadHome
+   meta.forEach((el,k)=>el.content=previous[k])
+   robots?.remove()
+   replace(home)
+  },{once:true})
+ }
+ // If an initial refresh is already in flight, let it resolve a new reference.
+ const loader=valid&&find()<0&&$('script[src="./feed.js"]')
+ if(loader){
+  const requested=location.href
+  const done=()=>{if(!dlg.open&&location.href===requested)display()}
+  loader.addEventListener('load',done,{once:true})
+  loader.addEventListener('error',done,{once:true})
+ }else display()
+ return true
 }
 function links(i){
  const [,,,,,,,,,apply,source]=data[i]
@@ -1834,6 +1914,7 @@ function sync(){
  document.head.append(script)
 }
 draw();interests();render();sync();refreshAlertUI()
+openSharedOpportunity()
 setInterval(sync,300000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 setInterval(()=>{if(!dlg.open&&document.activeElement===document.body)render()},60000)
