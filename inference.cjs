@@ -4,6 +4,7 @@ const {chromium}=require('playwright-core'),path=require('path'),assert=require(
  const b=await chromium.launch({channel:'chrome'})
  try{
  const p=await b.newPage({serviceWorkers:'block'})
+ await p.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
  p.on('pageerror',e=>console.error(e.message))
  p.on('console',m=>console.log(m.text().slice(0,200)))
  await p.route('**/*',async route=>{

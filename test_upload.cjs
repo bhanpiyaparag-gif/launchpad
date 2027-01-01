@@ -25,6 +25,7 @@ async function run(){
  const browser=await chromium.launch({channel:'chrome'})
  try{
   const page=await browser.newPage()
+  await page.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
   const errors=[],outside=[]
   page.on('pageerror',e=>errors.push(String(e)))
   await page.route('**/*',route=>{

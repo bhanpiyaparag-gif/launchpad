@@ -25,6 +25,7 @@ const clock=Date.now
 Date.now=()=>Date.parse('2026-12-26T09:00:00Z')
 async function open(storageCase){
  const p=await browser.newPage({viewport:{width:390,height:844}})
+ await p.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
  p.setDefaultTimeout(5500)
  await p.clock.setFixedTime(new Date(Date.now()))
  p.on('pageerror',e=>errors.push(e.message))
@@ -58,6 +59,7 @@ async function open(storageCase){
   }
  },storageCase)
  await p.goto(pages)
+ if(storageCase==='denied')await p.click('#skipWelcome')
  await p.waitForSelector('article')
  return p
 }

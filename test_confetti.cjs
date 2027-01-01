@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs')
 const {chromium}=require('playwright-core')
 async function verify(browser,width,height,motion,htmlPath='public/index.html'){
  const context=await browser.newContext({viewport:{width,height},reducedMotion:motion,serviceWorkers:'block'})
+ await context.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
  const p=await context.newPage()
  const errors=[]
  p.on('pageerror',e=>errors.push(e.message))

@@ -10,6 +10,7 @@ for(const cloud of [false]){
  const memory=new Map(),env={BUCKET:{put:(k,x)=>memory.set(k,x),get:k=>memory.has(k)?{json:()=>JSON.parse(memory.get(k))}:null}}
  const w=cloud?(await import('./cloud/worker/index.js')).default:null
  const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[]
+ await p.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
  p.setDefaultTimeout(5200)
  p.on('pageerror',e=>errors.push(e.message))
  await p.route('**/*',async route=>{

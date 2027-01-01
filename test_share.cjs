@@ -72,6 +72,7 @@ async function run(){
    await p.locator('dialog[open] h2').first().waitFor()
   }
   await visit(entry)
+  assert.equal(await p.locator('#welcome').count(),0)
   assert.equal(await p.locator('dialog h2').first().textContent(),title)
   assert.equal(await p.locator('link[rel=canonical]').getAttribute('href'),url(entry))
   assert.deepEqual(await p.evaluate(()=>feed.entries.map((_,i)=>opportunityURL(i))),paths)
@@ -117,6 +118,8 @@ async function run(){
   assert.match(await p.locator('dialog').innerText(),/no longer available/i)
   await press('Browse open listings')
   await p.waitForURL(home)
+  await p.locator('#welcome').waitFor()
+  await p.click('#skipWelcome')
   assert.equal(await p.locator('meta[name=robots]').count(),0)
   assert.deepEqual(errors,[])
   console.log('Sharing passed for '+paths.length+' stable URLs, '+indexed+' indexed listings, native and WhatsApp previews, clipboard fallback, expired and retired links.')

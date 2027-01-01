@@ -5,6 +5,7 @@ async function run(){
  const browser=await chromium.launch({channel:'chrome'})
  try{
  const p=await browser.newPage(),errors=[]
+ await p.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
  const txt='Accounting "A&B" <b data-sample>Example</b>'
  p.on('pageerror',e=>errors.push(e.message))
  const src=fs.readFileSync('index.html','utf8')

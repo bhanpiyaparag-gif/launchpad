@@ -753,7 +753,7 @@ function resetFilters(restoreFit=false,showAll=false){
  limit=24;$('#query').value='';contactsOnly=false;type=-1;region=loc=order='';render()
 }
 function chooseType(v){limit=24;type=v;render()}
-function navigate(i){page=i;resetFilters(i===0);scrollTo(0,0)}
+function navigate(i){page=i;resetFilters(i===0);scrollTo(0,0);if(!i)maybeOnboard()}
 function matchesTerm(text,q){
  return /^[\p{L}\p{N}]{1,2}$/u.test(q)?contains(words(text),q):text.toLowerCase().includes(q)
 }
@@ -1292,6 +1292,11 @@ return mascot}
 const hasMatchPreferences=()=>S.preferences?.status==='complete'
 const availableType=t=>t<3||feed.entries.some((e,i)=>e.category===types[t]&&!e.error&&deadline(i)>Date.now())
 const matchType=(i,t)=>t<0||(t<3?data[i][2]===t:t<types.length&&feed.entries[i].category===types[t])
+function maybeOnboard(){
+ if(dlg.open||hasMatchPreferences()||S.preferences?.status==='skipped')return
+ try{if(localStorage.launchpadWelcomed==='1')return}catch{}
+ editPreferences()
+}
 function editPreferences(){
  const old=hasMatchPreferences()?S.preferences:{}
  dlg.replaceChildren($('#preferenceQuestions').content.cloneNode(true))
@@ -2171,7 +2176,8 @@ function sync(){
  document.head.append(script)
 }
 draw();interests();render();sync();refreshAlertUI()
-openSharedOpportunity()
+const privateRoute=[location.search,location.hash].some(s=>{const p=new URLSearchParams(s.slice(1));return p.has('account')||p.has('connect')})
+if(!privateRoute&&!openSharedOpportunity())maybeOnboard()
 setInterval(sync,300000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 setInterval(()=>{if(!dlg.open&&document.activeElement===document.body)render()},60000)

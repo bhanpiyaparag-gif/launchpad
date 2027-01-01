@@ -4,6 +4,7 @@ async function verify(){
  const browser=await chromium.launch({channel:'chrome'})
  try{
  const p=await browser.newPage({hasTouch:true,viewport:{width:1366,height:900}}),errors=[]
+ await p.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
  p.setDefaultTimeout(4000)
  p.on('pageerror',e=>errors.push(e.message))
  const seed=fs.readFileSync('fixture.js','utf8')

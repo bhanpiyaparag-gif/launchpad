@@ -22,6 +22,7 @@ async function run(){
  const browser=await chromium.launch({channel:'chrome'})
  try{
   const page=await browser.newPage({serviceWorkers:'block'})
+  await page.addInitScript(()=>{try{localStorage.launchpadWelcomed='1'}catch{}})
   page.setDefaultTimeout(6000)
   const errors=[],outside=[],confirmations=[]
   let accept=true,offline=false
