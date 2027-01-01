@@ -65,19 +65,31 @@ ${style}
 }
 
 export function writeOpportunityPages(entries,out='public',now=Date.now()){
- const seen=new Set()
+ const links=[home,directory],seen=new Set(),list=[]
  const folder=join(out,'opportunities')
  mkdirSync(folder,{recursive:true})
  for(const e of entries){
-  const slug=opportunitySlug(e.ref),iso=e.row[5]
+  const slug=opportunitySlug(e.ref),[title,org,,place,,iso]=e.row
   if(e.ref==null||!String(e.ref).trim()||seen.has(slug))throw Error('Missing or duplicate opportunity reference for '+slug)
   seen.add(slug)
   const dir=join(folder,slug),url=directory+slug+'/'
   const due=Date.parse(iso+(iso?.length===10?'T23:59:59Z':''))
   const open=!e.error&&due>now
+  if(open){
+   links.push(url)
+   list.push({due,link:`<li><a href="./${slug}/">${esc(title)}</a><small>${esc(org)} · ${esc(place)} · Deadline ${esc(iso.slice(0,10))}</small></li>`})
+  }
   mkdirSync(dir,{recursive:true})
   writeFileSync(join(dir,'index.html'),preview(e,slug,url,open))
  }
+ writeFileSync(join(folder,'index.html'),`<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open student internships, events and conferences | Launchpad</title>
+<link rel="canonical" href="${directory}">
+<meta name="description" content="Browse student opportunities by deadline, check requirements and open the official source for each listing.">
+${style}</head><body><main><a href="../">← Launchpad</a><h1>Open opportunities</h1>
+<p>Sorted by deadline at the last update. Check the official source before applying.</p>
+<ul>${list.sort((a,b)=>a.due-b.due).map(x=>x.link).join('\n')}</ul></main></body></html>`)
  // A removed listing can still have a public link in someone's messages.
  // Only redirect recognised listing paths, never arbitrary request parameters.
  writeFileSync(join(out,'404.html'),`<!doctype html><html lang="en"><meta charset="utf-8">
@@ -86,4 +98,8 @@ export function writeOpportunityPages(entries,out='public',now=Date.now()){
 ${style}<main><h1>Page unavailable</h1><a href="${home}">Browse open opportunities</a></main>
 <script>const match=location.pathname.match(/^\\/launchpad\\/opportunities\\/([a-z0-9-]{1,62})(?:\\/(?:index\\.html)?)?$/)
 if(match)location.replace('/launchpad/?opportunity='+match[1])</script></html>`)
+ writeFileSync(join(out,'sitemap.xml'),`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${links.map(url=>'<url><loc>'+esc(url)+'</loc></url>').join('\n')}
+</urlset>\n`)
 }
