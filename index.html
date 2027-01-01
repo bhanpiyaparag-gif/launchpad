@@ -172,6 +172,14 @@ h1{width:100%;flex:1}#tools{scroll-margin-top:12px}.userbar .uploadBtn{white-spa
 @media(max-width:380px){.popular button:last-child{display:none}.pickCopy h3{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.pickFrame .slide,.pickFrame .edgePreview,.markers span{transition:none}}
 
+.shareActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:14px 0;padding-top:12px;border-top:1px solid var(--line)}
+.shareActions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 12px;background:transparent;font-size:14px}
+.shareActions button:hover{background:var(--faint)}.shareActions svg{width:17px;height:17px}
+.shareActions .whatsapp{color:#155b42;background:#ebf5e9;border-color:#c9dece}.shareActions .whatsapp:hover{background:#dcecdf}
+.shareActions [role=status]{font-size:13px;color:#155b42}.shareActions :is(input,textarea){flex-basis:100%;min-width:0;overflow-wrap:anywhere}
+@media(max-width:450px){.shareActions button{padding:7px 5px;flex:auto;font-size:13px;gap:4px}}
+@media(max-width:360px){.shareActions svg{display:none}}
+
 /* Embedded font licenses
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
 
@@ -602,11 +610,46 @@ function openSharedOpportunity(){
  }else display()
  return true
 }
+function shareActions(i){
+ const button=(method,label)=>'<button type=button class="'+method+'" onclick="shareOpportunity('+i+',this)">'+icon(method)+label+'</button>'
+ return '<div class=shareActions role=group aria-label="Share this opportunity">'+button('native','Share')+button('whatsapp','WhatsApp')+button('copyLink','Copy link')+'<span role=status></span></div>'
+}
+Object.assign(paths,{
+ whatsapp:'M4 17a9.5 9.5 0 1 1 3 3L2 22zM9 7l-1 1q-1 3 3 6t5 1l1-1-3-2-1 1q-2-1-3-3l1-1z',
+ native:'M12 15V3m-5 5 5-5 5 5M5 11v9h14v-9',
+ copyLink:'M10 13a4.5 4.5 0 0 1 0-6l3-3a4.5 4.5 0 0 1 7 7l-3 3M14 11a4.5 4.5 0 0 1 0 6l-3 3a4.5 4.5 0 0 1-7-7l3-3'
+})
+async function shareOpportunity(i,button){
+ const url=opportunityURL(i),[title,org]=data[i],text=title+' · '+org+'\n'+shareDeadline(i)
+ const bar=button.parentElement,status=bar.querySelector('[role=status]'),native=button.classList.contains('native')
+ status.textContent=''
+ bar.querySelector('input,textarea')?.remove()
+ if(button.classList.contains('whatsapp')){
+  window.open('https://wa.me/?text='+encodeURIComponent(text+'\n'+url),'_blank','noopener,noreferrer')
+ }else{
+  if(native&&typeof navigator.share==='function'){
+   try{await navigator.share({title,text,url});window.metric?.('share');return}
+   catch(e){if(e.name==='AbortError')return}
+  }
+  const value=native?text+'\n'+url:url
+  try{await navigator.clipboard.writeText(value);status.textContent=native?'Details and link copied':'Link copied'}
+  catch{
+   const field=document.createElement(native?'textarea':'input')
+   field.readOnly=true;field.value=value;field.setAttribute('aria-label',native?'Opportunity details and link':'Opportunity link')
+   field.onclick=()=>field.select()
+   bar.append(field);status.textContent='Select and copy to share'
+   field.focus();field.select()
+   return
+  }
+ }
+ window.metric?.('share')
+}
 function links(i){
  const [,,,,,,,,,apply,source]=data[i]
  const label=feed.entries[i].paper?'Conference site':data[i][2]===1?'Register':/Speaker call/.test(data[i][1])?'Propose a talk':'Apply now'
  const link=(url,title,primary='')=>url?'<a '+primary+'target=_blank rel="noopener noreferrer" href="'+esc(url)+'">'+title+' ↗</a>':''
- return '<div class="row between wrap">'+bookmark(i)+(deadline(i)>Date.now()?link(apply,label,'class=primary '):'')+link(source,'View source')+'</div>'
+ const open=deadline(i)>Date.now()&&!feed.entries[i].error
+ return '<div class="row between wrap">'+bookmark(i)+(open?link(apply,label,'class=primary '):'')+link(source,'View source')+'</div>'+(open?shareActions(i):'')
 }
 const item=i=>S.items[i]||{},active=i=>!!item(i).checks
 $('#search').innerHTML='<input aria-label="Add interests" placeholder="Try AI, design, physics"><button class=primary>Find matches '+icon('arrow')+'</button>'
