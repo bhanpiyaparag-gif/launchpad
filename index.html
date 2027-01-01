@@ -408,13 +408,19 @@ const listings=f=>f.entries.map(e=>e.row.map((value,k)=>{
  return typeof value==='string'?value.replace(/[\r\n]/g,' '):''
 }))
 let data=listings(feed)
-let sourceFilter=''
+let sourceFilter='',closingWeek=false
 const sourceNames={'unstop.com':'Unstop','careers.cern':'CERN','grc.org':'Gordon Research Conferences','ccfddl.com':'CCF Deadlines','comp.nus.edu.sg':'NUS','cs.usc.edu':'USC','engineering.arizona.edu':'University of Arizona','reactsummit.asia':'React Summit Asia','reactsummit.com':'React Summit','jsnation.com':'JSNation'}
 function sourceFor(i){
  const host=data[i][10].split('/')[2]?.replace(/^www\./,'')
  return sourceNames[host]||feed.entries[i].source||host||'Other'
 }
 function directoryOrder(a,b){return Number(sourceFor(a)==='Unstop')-Number(sourceFor(b)==='Unstop')}
+function endOfWeek(now){
+ const monday=new Date(now)
+ monday.setHours(0,0,0,0)
+ monday.setDate(monday.getDate()+7-(monday.getDay()+6)%7)
+ return +monday
+}
 let S={tags:[],items:{},p:{},base:Date.now()},page=0,type=-1,region='',loc='',order='',currentId,tab,timer
 let unreadableWorkspace=false
 function restoreWorkspace(raw){
@@ -520,7 +526,7 @@ $('#search').onsubmit=e=>{
  for(const v of input.value.split(',').map(x=>x.trim()).filter(Boolean))if(v.length<=160&&S.tags.length<100&&!S.tags.some(t=>t.toLowerCase()===v.toLowerCase()))S.tags.push(v)
  input.value='';page=0;interests();resetFilters()
 }
-function resetFilters(){limit=24;freeOnly=false;sourceFilter='';$('#query').value='';contactsOnly=false;type=-1;region=loc=order='';render()}
+function resetFilters(){limit=24;freeOnly=false;sourceFilter='';closingWeek=false;$('#query').value='';contactsOnly=false;type=-1;region=loc=order='';render()}
 function chooseType(v){limit=24;type=v;render()}
 function navigate(i){page=i;resetFilters();scrollTo(0,0)}
 function matchesTerm(text,q){
@@ -1235,7 +1241,7 @@ function render(){
  $('#topics').setAttribute('aria-pressed',!!S.tags.length)
  $('#contactsOnly').setAttribute('aria-pressed',contactsOnly)
  $('#contactsOnly').textContent=contactsOnly?'✓ With email':'With email'
- $('#clear').hidden=!(q||sourceFilter||type>=0||region||order||loc||contactsOnly||freeOnly||(!page&&S.tags.length))
+ $('#clear').hidden=!(q||sourceFilter||closingWeek||type>=0||region||order||loc||contactsOnly||freeOnly||(!page&&S.tags.length))
  for(const k of Object.keys(S.items)){const i=Number(k);if(data[i]&&(item(i).saved||active(i)))preparePair(i)}
  syncStatus();persist()
  $('nav').innerHTML=pages.map((p,i)=>'<button '+(page===i?'class=on aria-current=page':'')+' onclick="navigate('+i+')">'+p+'</button>').join('')
@@ -1252,6 +1258,10 @@ function render(){
  }
  const sources=[...new Set(data.map((_,i)=>sourceFor(i)))].sort()
  if(sourceFilter)ids=ids.filter(i=>sourceFor(i)===sourceFilter)
+ if(closingWeek){
+  const end=endOfWeek(now)
+  ids=ids.filter(i=>deadline(i)>now&&deadline(i)<end&&!feed.entries[i].error)
+ }
  const counts={}
  for(const i of ids)counts[area(i)]=(counts[area(i)]||0)+1
  const allCount=ids.length
@@ -1261,11 +1271,11 @@ function render(){
  const ranks=new Map(),buckets={}
  for(const i of ids){let key=area(i)+'-'+data[i][2];ranks.set(i,buckets[key]||0);buckets[key]=(buckets[key]||0)+1}
  ids.sort((a,b)=>order==='Soonest deadline'?deadline(a)-deadline(b):order==='Lowest fee'?(data[a][4]??Infinity)-(data[b][4]??Infinity):order==='Latest additions'?b-a:page?deadline(a)-deadline(b):directoryOrder(a,b)||(fits[b].score+score(b))-(fits[a].score+score(a))||ranks.get(a)-ranks.get(b))
- if(showFeature&&!q&&!S.tags.length&&!page&&!order&&type===-1&&!region&&!loc&&!contactsOnly&&!freeOnly&&!sourceFilter&&ids[0]===0&&ids.length>5&&!directoryOrder(ids[0],ids[5]))ids.splice(5,0,ids.shift())
+ if(showFeature&&!q&&!S.tags.length&&!page&&!order&&type===-1&&!region&&!loc&&!contactsOnly&&!freeOnly&&!sourceFilter&&!closingWeek&&ids[0]===0&&ids.length>5&&!directoryOrder(ids[0],ids[5]))ids.splice(5,0,ids.shift())
  const select=(key,arr,val)=>'<select class="'+(val?'selected':'')+'" aria-label="'+arr[0]+'" onchange="'+key+'=this.value;limit=24;render()">'+arr.map((x,i)=>'<option value="'+(i?esc(x):'')+'" '+(val===x?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>'
  $('#listTitle').innerHTML=[S.tags.length||S.rankProfile?'Your matches':'The directory','Saved opportunities','My applications'][page]+' <small aria-live="polite">'+ids.length+(ids.length===1?' listing':' listings')+'</small>'
  $('#types').innerHTML=['All',...types.map(t=>t+'s')].map((x,i)=>'<button aria-pressed="'+(type===i-1)+'" class="'+(type===i-1?'on':'')+'" onclick="chooseType('+(i-1)+')">'+x+'</button>').join('')
- $('#toolbar').innerHTML='<select aria-label="Region" class="'+(region?'selected':'')+'" onchange="limit=24;chooseArea(+this.value)">'+areas.map((a,j)=>'<option value="'+j+'" '+(a===region?'selected':'')+'>'+esc(a==='Asia'?'Rest of Asia':a||'All regions')+' ('+(a?counts[a]||0:allCount)+')</option>').join('')+'</select>'+select('loc',['All locations',...options],loc)+select('sourceFilter',['All sources',...sources],sourceFilter)+select('order',[page?'Deadline order':'Recommended','Soonest deadline','Latest additions','Lowest fee'],order)+'<button aria-pressed="'+freeOnly+'" onclick="freeOnly=!freeOnly;limit=24;render()">Free to apply</button>'
+ $('#toolbar').innerHTML='<select aria-label="Region" class="'+(region?'selected':'')+'" onchange="limit=24;chooseArea(+this.value)">'+areas.map((a,j)=>'<option value="'+j+'" '+(a===region?'selected':'')+'>'+esc(a==='Asia'?'Rest of Asia':a||'All regions')+' ('+(a?counts[a]||0:allCount)+')</option>').join('')+'</select>'+select('loc',['All locations',...options],loc)+select('sourceFilter',['All sources',...sources],sourceFilter)+select('order',[page?'Deadline order':'Recommended','Soonest deadline','Latest additions','Lowest fee'],order)+'<button aria-pressed="'+freeOnly+'" onclick="freeOnly=!freeOnly;limit=24;render()">Free to apply</button><button title="Through Sunday in your time zone" aria-pressed="'+closingWeek+'" onclick="closingWeek=!closingWeek;limit=24;render()">Closing this week</button>'
  $('#cards').innerHTML=ids.slice(0,limit).map((i,index)=>{
  const [title,org,k,place]=data[i],r=item(i),n=r.checks?.filter(Boolean).length,dt=date(i).split(' · '),soon=deadline(i)-now<4*864e5
  const timing=deadline(i)<=now?'Closed':feed.entries[i].error||feed.entries[i].lastCheckFailed?'Check source':feed.entries[i].paper?'Abstract or paper':/Speaker call/.test(org)?'Speaker proposal':dayOnly(i)?'Time unspecified':dt[1]

@@ -26,6 +26,13 @@ async function verify(){
  await p.getByLabel('All sources').selectOption('Unstop')
  assert.ok((await p.locator('.listingSource').allTextContents()).every(x=>x==='Unstop'))
  await p.getByRole('button',{name:'Reset',exact:true}).click()
+ await p.getByRole('button',{name:'Closing this week'}).click()
+ assert(await p.evaluate(()=>{
+  const until=endOfWeek(Date.now())
+  const shown=Array.from(document.querySelectorAll('.entrytitle'),e=>Number(e.id.split('-')[1]))
+  return new Date(until).getDay()===1&&new Date(until).getHours()===0&&shown.every(i=>deadline(i)>Date.now()&&deadline(i)<until)
+ }))
+ await p.getByRole('button',{name:'Reset',exact:true}).click()
  const active=()=>p.locator('.current h3').textContent()
  assert.equal(await p.locator('.markers span').count(),5)
  assert.equal(await p.locator('#homeSearch #query').count(),1)
