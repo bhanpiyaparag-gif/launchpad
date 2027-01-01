@@ -76,6 +76,7 @@ em{color:var(--red);font-style:italic}.folio,.rubric,.eyebrow{font:12px/1.6 Menl
 .sync{font-size:13px;color:var(--gray);font-weight:500;gap:6px}.sync:hover{color:var(--red)}.badge{height:8px;width:8px;padding:0;background:#307a5b;font-size:0}.badge.late{background:var(--red)}
 #types{gap:26px}.choice{gap:14px;padding:7px 0 14px}
 .lookup{width:284px;display:flex;gap:10px;align-items:center;border:1px solid #c5c2b7;margin:0;padding:9px 13px;font-size:14px;border-radius:4px}.lookup input[type=search]{min-width:0;flex:1;padding:0;background:transparent;margin:0;border:0;outline:none}.lookup:focus-within{border-color:var(--red)}
+.newListing{color:var(--red);margin-left:3px;font-size:12px}
 .controls,#toolbar{flex-wrap:wrap;gap:8px}.controls{padding-bottom:17px}.controls button,.controls select{padding:8px 12px;background:transparent;font-size:14px;max-width:208px;min-width:0}.controls button:hover,.controls select:hover{background:var(--faint)}.controls button[aria-pressed=true],.controls .selected,.controls button[aria-expanded=true]{background:var(--ink);color:white}.controls #clear{color:var(--red)}#toolbar{display:contents}#topics:before{content:'+';font:18px/1 'DM Sans'}#interestBox{margin:0 0 15px}#search{background:white;border:1px solid var(--line);border-radius:5px;box-shadow:none;margin-bottom:6px}
 .entry,.entry:hover{display:grid;align-items:center;grid-template-columns:39px minmax(0,2.45fr) minmax(95px,.75fr) minmax(104px,.92fr) minmax(145px,.96fr) 38px;gap:18px;padding:20px 4px;margin:0;border:none;border-top:1px solid var(--line);box-shadow:none;background:transparent;border-radius:0;cursor:pointer;font-size:14px;transition:background .18s}
 .entry:first-child{border-top-color:var(--ink)}.entry:hover{background:#f1efe5}.entry .idx{font:italic 21px 'DM Serif Display';color:var(--red);align-self:start;line-height:1.4}
@@ -421,6 +422,21 @@ function endOfWeek(now){
  monday.setDate(monday.getDate()+7-(monday.getDay()+6)%7)
  return +monday
 }
+let priorListings
+function rememberListings(){
+ try{
+  const ids=JSON.stringify(feed.entries.map(e=>String(e.ref)))
+  if(!priorListings){
+   const previous=localStorage.getItem('launchpad-seen')
+   const initial=sessionStorage.getItem('launchpad-visit')||previous||ids
+   priorListings=new Set(JSON.parse(initial))
+   sessionStorage.setItem('launchpad-visit',initial)
+  }
+  localStorage.setItem('launchpad-seen',ids)
+ }catch{}
+}
+rememberListings()
+const isNew=i=>priorListings&&!priorListings.has(String(feed.entries[i].ref))
 let S={tags:[],items:{},p:{},base:Date.now()},page=0,type=-1,region='',loc='',order='',currentId,tab,timer
 let unreadableWorkspace=false
 function restoreWorkspace(raw){
@@ -1279,7 +1295,7 @@ function render(){
  $('#cards').innerHTML=ids.slice(0,limit).map((i,index)=>{
  const [title,org,k,place]=data[i],r=item(i),n=r.checks?.filter(Boolean).length,dt=date(i).split(' · '),soon=deadline(i)-now<4*864e5
  const timing=deadline(i)<=now?'Closed':feed.entries[i].error||feed.entries[i].lastCheckFailed?'Check source':feed.entries[i].paper?'Abstract or paper':/Speaker call/.test(org)?'Speaker proposal':dayOnly(i)?'Time unspecified':dt[1]
- return `<article class="entry" onclick="openListing(${i})"><span class=idx>${String(index+1).padStart(2,'0')}</span><div class=introtext><button class=entrytitle id="listing-${i}">${esc(title)}</button><p>${esc(org)} · <span class=listingSource>${esc(sourceFor(i))}</span><span class=compactKind> · ${types[k]}</span></p>${fits[i].why?'<div class=whyMatch>'+esc(fits[i].why)+'</div>':''}${active(i)?'<div class=metaSmall>'+(n===6?'Submitted':n+' of 6 steps complete')+'</div><div class=progress><div style="width:'+n/6*100+'%"></div></div>':''}${r.lead?'<div class=metaSmall>Reminder · '+reminder(i)+'</div>':''}${contactFor(i)?'<button class=emailLink onclick="event.stopPropagation();outreach('+i+')">Email program contact</button>':''}${r.saved||active(i)?'<button class=emailLink onclick="event.stopPropagation();show('+i+',3)">Resume &amp; cover letter</button>':''}</div><div class=category><span class=kind>${types[k]}</span></div><div class=location>${esc(place)}<div class=metaSmall>${esc(fee(i))}</div></div><div class="timing ${soon?'soon':''}"><div class=due>${esc(dt[0])}</div><div class=metaSmall>${esc(timing)}</div></div>${entryActions(i)}</article>`
+ return `<article class="entry" onclick="openListing(${i})"><span class=idx>${String(index+1).padStart(2,'0')}</span><div class=introtext><button class=entrytitle id="listing-${i}">${esc(title)}</button><p>${esc(org)} · <span class=listingSource>${esc(sourceFor(i))}</span>${isNew(i)?' <strong class=newListing>New</strong>':''}<span class=compactKind> · ${types[k]}</span></p>${fits[i].why?'<div class=whyMatch>'+esc(fits[i].why)+'</div>':''}${active(i)?'<div class=metaSmall>'+(n===6?'Submitted':n+' of 6 steps complete')+'</div><div class=progress><div style="width:'+n/6*100+'%"></div></div>':''}${r.lead?'<div class=metaSmall>Reminder · '+reminder(i)+'</div>':''}${contactFor(i)?'<button class=emailLink onclick="event.stopPropagation();outreach('+i+')">Email program contact</button>':''}${r.saved||active(i)?'<button class=emailLink onclick="event.stopPropagation();show('+i+',3)">Resume &amp; cover letter</button>':''}</div><div class=category><span class=kind>${types[k]}</span></div><div class=location>${esc(place)}<div class=metaSmall>${esc(fee(i))}</div></div><div class="timing ${soon?'soon':''}"><div class=due>${esc(dt[0])}</div><div class=metaSmall>${esc(timing)}</div></div>${entryActions(i)}</article>`
  }).join('')||'<div class=empty>'+emptyArt()+'<h3>'+(page&&!q&&$('#clear').hidden?['','Nothing saved yet','No applications yet'][page]:'No results here')+'</h3><p>'+(page?'Save a listing or start an application from its details.':'Try another location or a broader topic.')+'</p><button onclick="clearAll();navigate(0)">Browse opportunities</button></div>'
  $('#more').hidden=ids.length<=limit
  $('#more').textContent='Show '+Math.min(24,ids.length-limit)+' more listings'
@@ -1804,7 +1820,7 @@ let pendingFeed
 window.receiveFeed=next=>{
  if(!next?.entries||next.at<=feed.at)return
  if(dlg.open){pendingFeed=next;return}
- feed=next;data=listings(feed);render()
+ feed=next;data=listings(feed);rememberListings();render()
 }
 dlg.addEventListener('close',()=>{formReview=null;formGeneration++;if(pendingFeed){window.receiveFeed(pendingFeed);pendingFeed=null}})
 // The Pages build embeds its current feed. The hosted directory can change independently.

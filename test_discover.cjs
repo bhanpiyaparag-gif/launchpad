@@ -33,6 +33,16 @@ async function verify(){
   return new Date(until).getDay()===1&&new Date(until).getHours()===0&&shown.every(i=>deadline(i)>Date.now()&&deadline(i)<until)
  }))
  await p.getByRole('button',{name:'Reset',exact:true}).click()
+ assert.equal(await p.locator('.newListing').count(),0)
+ assert(await p.evaluate(()=>{
+  const extended=structuredClone(feed)
+  extended.at='2100-01-01'
+  extended.entries.push({...extended.entries[0],ref:'later-addition'})
+  receiveFeed(extended)
+  return !isNew(0)&&isNew(data.length-1)
+ }))
+ await p.reload()
+ await p.evaluate(()=>document.fonts.ready)
  const active=()=>p.locator('.current h3').textContent()
  assert.equal(await p.locator('.markers span').count(),5)
  assert.equal(await p.locator('#homeSearch #query').count(),1)
