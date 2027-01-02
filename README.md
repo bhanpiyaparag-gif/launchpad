@@ -4,11 +4,19 @@
 
 Discover student opportunities, import a résumé and take an application from a shortlist to a reviewed draft. Applications and emails are never submitted automatically.
 
+## Owner checklist
+
+1. Open [Launchpad](https://bhanpiyaparag-gif.github.io/launchpad/) in a private window. Skip the questions, open a listing and save it. Reload and check Saved. Choose **Add all saved deadlines (.ics)** to download one file for your calendar. Import it again after dates change. Only selected future alarms are included.
+2. Every four days, open **View updates** and check the date and any source warnings. Compare a few deadlines against the organiser’s page. If a listing is wrong, use **Report a problem or request removal** in its details. For removal requests, check the public listing and remove the affected contact or listing from its source before refreshing.
+3. Open [Actions](https://github.com/bhanpiyaparag-gif/launchpad/actions). Look for green checks on **Refresh Launchpad** and **Publish Launchpad**. If a refresh is late, select it and choose **Run workflow** on **main**. If a run failed, click the red step and use **Re-run failed jobs** once. For repeated failures, give the maintainer the run link and the source name. Never share student files, private calendar URLs or sign-in codes.
+4. If the website breaks after a change, first try a private window. Do not clear browser data as that removes local work. If the problem persists, ask the maintainer to revert the change and rerun **Publish Launchpad**. Check the live link again when it turns green.
+5. If cloud reminders stop, check **Check Launchpad deadlines** separately. Until service resumes, use the calendar download and check alarms in your calendar app.
+
 ## Try it
 
 1. Upload a text PDF, DOCX or TXT file up to 5 MB, or paste text. Review the detected fields. PDF extraction reads up to 16 pages. Scans and Pages files need converting first. The published app loads its PDF tools and fonts on demand. Document processing stays in the browser.
 2. Enable profile ranking and choose interests. Filter the directory, check the official listing and save a role.
-3. Start an application. Use Essay, Resume, Cover letter or a published contact’s email editor. Expand **Write with AI**, set a prompt and word limit and generate a preview. Check all facts and the organiser’s rules. Generated previews fit the word limit. Choose **Show full draft** to inspect any omitted text. **Use this draft** copies your edits to the editor even if you go over the limit. Templates work without model downloads.
+3. Start an application. Use Essay, Resume, Cover letter or a published contact’s email editor. Expand **Write with AI**, review the download size, agree if you want to use it, set a prompt and word limit and generate a preview. Check all facts and the organiser’s rules. Generated previews fit the word limit. Choose **Show full draft** to inspect any omitted text. **Use this draft** copies your edits to the editor even if you go over the limit. Templates work without model downloads.
 4. Export PDFs and copy answers into the organiser’s form. Check eligibility and dates independently. Submit yourself.
 5. In Applications, select × and confirm to hide an application. Your checklist, drafts, notes, bookmark and reminders stay intact. Choose Start application again to restore progress. This does not withdraw any external submission.
 
