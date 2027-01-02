@@ -49,6 +49,11 @@ async function run(){
   const saved=()=>page.evaluate(()=>JSON.parse(localStorage.launchpadReal1).items[currentId].essay)
   async function generate(){
    await page.locator('.writing > details > summary').click()
+   const consent=writer.getByRole('checkbox')
+   if(!await consent.isChecked()){
+    assert(await writer.getByRole('button',{name:'Generate essay'}).isDisabled())
+    await consent.check()
+   }
    await writer.getByRole('spinbutton').fill('70')
    await click('Generate essay')
    await writer.locator('textarea:not([readonly])').waitFor()

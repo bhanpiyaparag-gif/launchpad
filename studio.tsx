@@ -39,6 +39,7 @@ function Writer(){
  const readProfile=()=>[S.p.edu,S.p.skills,S.p.project,S.p.action,S.p.result,S.p.more,item(currentId).why,item(currentId).give].filter(Boolean).join('\n')
  const profile=readProfile()
  const [status,msg]=useState(''),[result,set]=useState(''),[busy,lock]=useState(false)
+ const [consent,allowDownload]=useState(!!worker)
  const [goal,prompt]=useState(''),[limit,cap]=useState('220'),[original,keep]=useState('')
  const max=Number(limit),valid=Number.isInteger(max)&&max>=40&&max<=500
  const owner=useRef<Worker|null>(null)
@@ -49,7 +50,7 @@ function Writer(){
  }
  useEffect(()=>()=>{if(owner.current)stop()},[])
  async function write(){
- if(owner.current||busy||!valid)return
+ if(owner.current||busy||!valid||!consent)return
  const p=S.p,i=currentId,r=item(i),a=data[i],c=kind==='email'?contactFor(i):null
  if(!p.project&&!p.skills&&!p.more)return msg('Add your skills or a project to Student profile first.')
  const input={
@@ -95,10 +96,11 @@ function Writer(){
  }
  return <details><summary><strong>Write with AI</strong> · {kind}</summary>
  <p>Runs locally. The first use downloads Qwen 0.5B and its runtime from Hugging Face and jsDelivr. Allow about 820 MB and several minutes on desktop. Your profile stays on this device during writing.</p>
+ <label><input type="checkbox" checked={consent} disabled={busy} onChange={e=>allowDownload(e.target.checked)}/> I agree to download about 820 MB if needed when I generate a draft.</label>
  <label>Prompt or instructions<input disabled={busy} maxLength={700} value={goal} onChange={e=>prompt(e.target.value)} placeholder="Paste the question or describe the tone"/></label>
  <label>Word limit<input disabled={busy} type="number" min="40" max="500" value={limit} onChange={e=>cap(e.target.value)}/></label>
  {!valid&&<p>Choose a whole number from 40 to 500 to generate a draft.</p>}
- {busy?<button onClick={()=>{stop();msg('Generation stopped.')}}>Cancel</button>:<button className="primary" disabled={!valid} onClick={write}>Generate {kind}</button>}
+ {busy?<button onClick={()=>{stop();msg('Generation stopped.')}}>Cancel</button>:<button className="primary" disabled={!valid||!consent} onClick={write}>Generate {kind}</button>}
  <div role="status">{status}</div>
  {!!result&&<><label>AI preview · {count} words<textarea readOnly={busy} value={result} onChange={e=>set(e.target.value)}/></label>
  {!busy&&over&&<p role="status">{count-max} words over your limit. You can shorten this here or in the editor.</p>}

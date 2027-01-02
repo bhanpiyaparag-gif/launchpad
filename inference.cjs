@@ -20,6 +20,11 @@ const {chromium}=require('playwright-core'),path=require('path'),assert=require(
  await p.evaluate(()=>{S.p={name:'Test Student',project:'Solar sensor',action:'I built a Python data logger for a solar sensor.',skills:'Python'};show(0,2)})
  const writer=p.locator('.writing'),limit=70
  await writer.locator('summary').click()
+   const consent=writer.getByRole('checkbox')
+   if(!await consent.isChecked()){
+    assert(await writer.getByRole('button',{name:'Generate essay'}).isDisabled())
+    await consent.check()
+   }
  await writer.getByLabel('Prompt or instructions').fill('what changed your perspective on technology')
  await writer.getByLabel('Word limit').fill(String(limit))
  await p.getByRole('button',{name:'Generate essay',exact:true}).click()
