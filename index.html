@@ -438,7 +438,7 @@ dialog:has(#welcome){width:min(520px,95vw);padding:clamp(16px,4vw,30px)}
 <div id=tools>
 <div class="row between choice"><div id=types class=row></div>
 <div class=lookup role=search><svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width="1.8"><path d="M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6"/></svg><input type=search aria-label="Search directory" id=query placeholder="Title, skill or city" oninput="limit=24;render()"><button class=doSearch type=button>Search</button></div></div>
-<div class="row controls"><button onclick="openCloud()">Cloud &amp; alerts</button><button id=topics aria-label="My interests" onclick="interestPanel()" aria-expanded=false>My interests</button><div class=row id=toolbar></div><button id=contactsOnly onclick="contactsOnly=!contactsOnly;limit=24;render()">With email</button><button class=plain id=clear onclick="clearAll()">Reset</button></div>
+<div class="row controls"><button onclick="openCloud()">Cloud &amp; alerts</button><button id=topics aria-label="My interests" onclick="interestPanel()" aria-expanded=false>My interests</button><div class=row id=toolbar></div><button id=allDates hidden onclick="calendar(true)">Add all saved deadlines (.ics)</button><button id=contactsOnly onclick="contactsOnly=!contactsOnly;limit=24;render()">With email</button><button class=plain id=clear onclick="clearAll()">Reset</button></div>
 <div id=interestBox hidden><form class=row id=search></form><small>Separate interests with commas. Any matching topic counts. Remove a topic with ×.</small></div>
 </div>
 <div id="prefSummary" class="row" hidden><span id="matchNote" role="status"></span><button onclick="displayMatches(!bestFit)" id="browseMatches">Browse all</button><button onclick="editPreferences()">Edit preferences</button></div>
@@ -1630,6 +1630,7 @@ function render(){
  $('#listTitle').innerHTML=[bestFit?'Your best fits':!browseAll&&(S.tags.length||S.rankProfile)?'Your matches':'The directory','Saved opportunities','My applications'][page]+' <small aria-live="polite">'+ids.length+(ids.length===1?' listing':' listings')+'</small>'
  $('#types').innerHTML=['All',...types.map(t=>t+'s')].map((x,i)=>!availableType(i-1)?'':'<button aria-pressed="'+(type===i-1)+'" class="'+(type===i-1?'on':'')+'" onclick="chooseType('+(i-1)+')">'+x+'</button>').join('')
  $('#toolbar').innerHTML='<select aria-label="Region" class="'+(region?'selected':'')+'" onchange="limit=24;chooseArea(+this.value)">'+areas.map((a,j)=>'<option value="'+j+'" '+(a===region?'selected':'')+'>'+esc(a==='Asia'?'Rest of Asia':a||'All regions')+' ('+(a?counts[a]||0:allCount)+')</option>').join('')+'</select>'+select('loc',['All locations',...options],loc)+select('sourceFilter',['All sources',...sources],sourceFilter)+select('order',[page?'Deadline order':'Recommended','Soonest deadline','Latest additions','Lowest fee'],order)+'<button aria-pressed="'+freeOnly+'" onclick="freeOnly=!freeOnly;limit=24;render()">Free to apply</button><button title="Through Sunday in your time zone" aria-pressed="'+closingWeek+'" onclick="closingWeek=!closingWeek;limit=24;render()">Closing this week</button>'
+ $('#allDates').hidden=page!==1||!savedDates(now).length
  $('#cards').innerHTML=ids.slice(0,limit).map((i,index)=>{
  const [title,org,k,place]=data[i],r=item(i),n=r.checks?.filter(Boolean).length,dt=date(i).split(' · '),soon=deadline(i)-now<4*864e5
  const timing=deadline(i)<=now?'Closed':feed.entries[i].error||feed.entries[i].lastCheckFailed?'Check source':feed.entries[i].paper?'Abstract or paper':/Speaker call/.test(org)?'Speaker proposal':dayOnly(i)?'Time unspecified':dt[1]
@@ -2097,7 +2098,7 @@ ${p.project||'[Project · Role · Dates]'}
 
 ${experiences(S.p).filter(x=>x!==bestExperience(currentId,contactFor(currentId))).join('\n\n')||'[Add a link to your work.]'}`
 updateDraft();e.focus()}
-function download(name,v,mime='text/plain;charset=utf-8'){if(!v.trim())return alert('Add some text first.');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([v],{type:mime}));a.download=data[currentId][0].replaceAll(' ','-')+'-'+name+(name==='deadline'?'.ics':'.txt');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+function download(name,v,mime='text/plain;charset=utf-8'){if(!v.trim())return alert('Add some text first.');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([v],{type:mime}));a.download=name==='saved-deadlines'?'Launchpad-deadlines.ics':data[currentId][0].replaceAll(' ','-')+'-'+name+(name==='deadline'?'.ics':'.txt');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 // iCalendar folds physical lines at 75 UTF-8 octets, including the continuation space.
 function calendarLines(lines){
  const utf8=new TextEncoder()
@@ -2113,25 +2114,33 @@ function calendarLines(lines){
 }
 const calendarText=t=>String(t).replace(/([\\,;])/g,'\\$1').replace(/\r\n?|\n/g,'\\n')
 const calendarStamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
-function calendar(){
- const i=currentId,r=data[i],lead=item(i).lead,d=deadline(i),now=Date.now()
- if(!lead||d<=now)return
+function savedDates(now){
+ return data.map((_,i)=>i).filter(i=>item(i).saved&&!feed.entries[i].error&&deadline(i)>now)
+}
+function calendar(all=false){
+ const now=Date.now(),ids=all?savedDates(now):[currentId]
+ if(!ids.length||(!all&&(!item(currentId).lead||deadline(currentId)<=now)))return
  // Keep repeated imports of this UID ordered, including edits in the same second.
  let last=calendar.sequence||0
  try{last=Math.max(last,Number(localStorage.getItem('lp-calendar-sequence'))||0)}catch{}
  const seq=calendar.sequence=Math.max(Math.floor(now/1000),last+1)
  try{localStorage.setItem('lp-calendar-sequence',String(seq))}catch{}
- const title=feed.entries[i]?.row?.[0]??r[0]
- const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Student//EN','BEGIN:VEVENT',
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launchpad//Student//EN']
+ for(const i of ids){
+ const r=data[i],lead=item(i).lead,d=deadline(i),title=feed.entries[i]?.row?.[0]??r[0]
+ lines.push('BEGIN:VEVENT',
   'UID:'+(Number.isSafeInteger(S.base)?S.base:0)+'-'+i+'@launchpad.invalid',
   'SEQUENCE:'+seq,'DTSTAMP:'+calendarStamp(now),
   ...(dayOnly(i)?['DTSTART;VALUE=DATE:'+r[5].replaceAll('-','')]:['DTSTART:'+calendarStamp(d),'DTEND:'+calendarStamp(+d+900000)]),
-  'SUMMARY:Deadline - '+calendarText(title)]
+  'SUMMARY:Deadline - '+calendarText(title))
  if(r[9]&&!/[\r\n]/.test(r[9]))lines.push('URL:'+r[9])
- lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Review application',
+ if(lead&&reminderTime(i,lead)>now)lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Review application',
   dayOnly(i)?'TRIGGER;VALUE=DATE-TIME:'+calendarStamp(reminderTime(i,lead)):'TRIGGER:-P'+Number(lead)+'D',
-  'END:VALARM','END:VEVENT','END:VCALENDAR')
- download('deadline',calendarLines(lines),'text/calendar;charset=utf-8')
+  'END:VALARM')
+ lines.push('END:VEVENT')
+ }
+ lines.push('END:VCALENDAR')
+ download(all?'saved-deadlines':'deadline',calendarLines(lines),'text/calendar;charset=utf-8')
 }
 let localKey='',lastPrefs='',bridgeState='Open Cloud & alerts to set up notifications.',alertList=[],isSending=false,again=false
 function preferences(){
